@@ -1,0 +1,125 @@
+"""媒体管线：ffmpeg 抽帧 → 320×240 JPEG 帧序列 + 每帧灯色索引（lights.bin）。"""
+import json
+import math
+import re
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+from PIL import Image
+
+from .config import DATA, ZONES
+
+W, H = 320, 240
+DEFAULT_FPS = 10
+DEFAULT_QFACTOR = 3
+LIGHTS_BYTES = len(ZONES) * 3  # 30
+
+
+def media_dir(media_id):
+    return DATA / "media" / media_id
+
+
+def probe(path):
+    """ffprobe: 时长 / 宽高。失败返回 None。"""
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0",
+             "-show_entries", "stream=width,height,nb_frames:format=duration",
+             "-of", "json", str(path)],
+            capture_output=True, text=True, timeout=30).stdout
+        d = json.loads(out)
+        st = (d.get("streams") or [{}])[0]
+        dur = float((d.get("format") or {}).get("duration") or 0)
+        return {"width": int(st.get("width") or 0), "height": int(st.get("height") or 0),
+                "duration": dur}
+    except Exception:
+        return None
+
+
+def _zone_colors(img):
+    """从 320×240 帧算 10 个区域的平均色，返回 30 字节。"""
+    small = img.convert("RGB").resize((60, 45), Image.BILINEAR)
+    px = small.load()
+    out = bytearray()
+
+    def mean(x0, y0, x1, y1):
+        r = g = b = n = 0
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                pr, pg, pb = px[x, y]
+                r += pr; g += pg; b += pb; n += 1
+        n = n or 1
+        return bytes((round(r / n), round(g / n), round(b / n)))
+
+    for i in range(6):
+        out += mean(i * 10, 0, (i + 1) * 10, 45)      # strip0..5
+    out += mean(0, 0, 20, 45)                         # left
+    out += mean(20, 0, 40, 45)                        # center
+    out += mean(40, 0, 60, 45)                        # right
+    out += mean(0, 0, 60, 15)                         # top（上 1/3）
+    return bytes(out)
+
+
+def transcode(src, media_id, fps=DEFAULT_FPS, q=DEFAULT_QFACTOR, reset=True):
+    """把 MP4 转成 320×240 JPEG 帧序列 + lights.bin + thumb.jpg。返回 meta。"""
+    src = Path(src)
+    out = media_dir(media_id)
+    frames_dir = out / "frames"
+    if reset and out.exists():
+        shutil.rmtree(out)
+    frames_dir.mkdir(parents=True, exist_ok=True)
+
+    vf = (f"scale={W}:{H}:force_original_aspect_ratio=increase,"
+          f"crop={W}:{H},fps={fps}")
+    cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src),
+           "-vf", vf, "-q:v", str(q), str(frames_dir / "frame_%05d.jpg")]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffmpeg 失败: {proc.stderr[-2000:]}")
+
+    frames = sorted(frames_dir.glob("frame_*.jpg"))
+    if not frames:
+        raise RuntimeError("ffmpeg 没有产出任何帧")
+
+    lights = bytearray()
+    for fp in frames:
+        with Image.open(fp) as im:
+            lights += _zone_colors(im)
+
+    (out / "lights.bin").write_bytes(bytes(lights))
+    with Image.open(frames[0]) as im:
+        im.resize((160, 120), Image.BILINEAR).save(out / "thumb.jpg", quality=80)
+
+    dur = len(frames) / fps
+    meta = {"id": media_id, "frames": len(frames), "fps": fps,
+            "duration": round(dur, 2), "quality": q,
+            "zones": ZONES, "lights_file": "lights.bin",
+            "created_at": time.time()}
+    (out / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    return meta
+
+
+def load_lights(media_id):
+    p = media_dir(media_id) / "lights.bin"
+    if not p.exists():
+        return b""
+    return p.read_bytes()
+
+
+def frame_bytes(media_id, idx):
+    """读第 idx 帧 JPEG 字节；越界返回 None。"""
+    p = media_dir(media_id) / "frames" / f"frame_{idx:05d}.jpg"
+    if not p.exists():
+        return None
+    return p.read_bytes()
+
+
+def set_loop_order(media_id, loop):
+    """仅记录在 meta（帧序列本身不变，顺序由播放引擎决定）。"""
+    p = media_dir(media_id) / "meta.json"
+    meta = json.loads(p.read_text(encoding="utf-8"))
+    meta["loop"] = loop
+    p.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    return meta

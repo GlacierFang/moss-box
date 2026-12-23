@@ -1,0 +1,13 @@
+# 运行时数据（配置/转码缓存/日志）不进仓库
+data/
+logs/
+__pycache__/
+*.pyc
+.DS_Store
+# 用户提供的视频成品素材不进仓库（目录保留）
+assets/weather/*.mp4
+assets/custom/*.mp4
+!assets/.gitkeep
+# 固件构建产物
+firmware/build/
+firmware/.pio/

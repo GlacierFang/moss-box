@@ -1,0 +1,89 @@
+"""配置：默认值 + data/config.json 持久化（原子写）。"""
+import copy
+import json
+import os
+import tempfile
+import time
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent.parent
+DATA = Path(os.environ.get("MOSS_BOX_DATA", str(BASE / "data")))
+ASSETS = Path(os.environ.get("MOSS_BOX_ASSETS", str(BASE.parent.parent / "moss-box" / "assets")))
+CONFIG_PATH = DATA / "config.json"
+
+WEATHER_CATEGORIES = ["sunny", "cloudy", "overcast", "rain", "storm", "snow"]
+PERIODS = ["dawn", "day", "dusk", "night"]
+ZONES = ["strip0", "strip1", "strip2", "strip3", "strip4", "strip5",
+         "left", "center", "right", "top"]
+
+DEFAULTS = {
+    "location": {"name": "北京", "lat": 39.9042, "lon": 116.4074, "timezone": "Asia/Shanghai"},
+    "weather": {"refresh_min": 15},
+    "runtime": {"mode": "weather", "custom_index": 0, "muted": False},
+    "lamps": {
+        "roles": [
+            {"type": "ambient", "zone": "strip0"},
+            {"type": "ambient", "zone": "strip1"},
+            {"type": "ambient", "zone": "strip2"},
+            {"type": "ambient", "zone": "strip3"},
+            {"type": "ambient", "zone": "strip4"},
+            {"type": "ambient", "zone": "strip5"},
+        ],
+        "damping": 0.12,
+        "saturation": 1.0,
+        "brightness_max": 255,
+        "white": {"start": "07:00", "end": "22:00", "fade_in_min": 15, "fade_out_min": 15,
+                  "color": [255, 220, 170]},
+        "night": {"start": "23:00", "end": "07:00", "screen_scale": 0.4,
+                  "ambient_scale": 0.6, "screen_off": False},
+    },
+    "media": {
+        "weather": {},   # slot -> {file, frames, fps, loop, crossfade, thumb, title}
+        "custom": [],    # [{id, name, file, frames, fps, loop, crossfade, thumb}]
+    },
+}
+
+
+def _merge(base, override):
+    if isinstance(base, dict) and isinstance(override, dict):
+        out = copy.deepcopy(base)
+        for k, v in override.items():
+            out[k] = _merge(out.get(k), v) if k in out else copy.deepcopy(v)
+        return out
+    return copy.deepcopy(override)
+
+
+def atomic_write_json(path, data):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def load_config():
+    DATA.mkdir(parents=True, exist_ok=True)
+    (DATA / "media").mkdir(exist_ok=True)
+    (DATA / "jobs").mkdir(exist_ok=True)
+    cfg = copy.deepcopy(DEFAULTS)
+    if CONFIG_PATH.exists():
+        try:
+            with open(CONFIG_PATH, encoding="utf-8") as f:
+                cfg = _merge(cfg, json.load(f))
+        except (json.JSONDecodeError, OSError):
+            pass
+    cfg.setdefault("weather_cache", {})
+    return cfg
+
+
+def save_config(cfg):
+    atomic_write_json(CONFIG_PATH, cfg)
+
+
+def now_ts():
+    return time.time()
