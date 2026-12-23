@@ -1,0 +1,49 @@
+#pragma once
+
+// ==================== 固件版本 ====================
+#define FW_VERSION "0.1.0"
+
+// ==================== 引脚（ESP32-C3 SuperMini，Type-C 朝上） ====================
+#define PIN_SCL 4    // 屏 SPI 时钟
+#define PIN_SDA 6    // 屏 SPI 数据 MOSI
+#define PIN_DC  5    // 屏 数据/命令
+#define PIN_CS  7    // 屏 片选
+#define PIN_RST 10   // 屏 硬件复位
+#define PIN_BL  3    // 屏 背光 PWM
+#define PIN_LED 1    // WS2812 数据
+#define PIN_BTN 0    // 物理按键（内部上拉，按下接地）
+
+// ==================== 屏幕校准（上机后再调） ====================
+#define SCREEN_ROTATION   1       // 0..3；1 = 横屏 320x240
+#define SCREEN_INVERT     false
+#define SCREEN_RGB_ORDER  false
+#define SCREEN_PANEL_W    240
+#define SCREEN_PANEL_H    320
+
+// ==================== 灯带 ====================
+#define LED_COUNT 6
+#define LED_BRIGHTNESS 255        // NeoPixel 驱动级最大亮度（协议 1B 背光只管屏幕背光）
+
+// ==================== 协议 ====================
+#define PROTO_HEADER_LEN 19       // 1B 背光 + 6xRGB
+#define FRAME_MAX_BYTES  32768    // 静态接收缓冲上限
+#define DEFAULT_WS_PORT  18861
+
+// ==================== 配网 ====================
+#define PROV_AP_PREFIX        "moss-box-setup-"
+#define PROV_DEFAULT_HOST     "192.168.1.100"
+#define PROV_DEFAULT_PORT     DEFAULT_WS_PORT
+#define STA_CONNECT_TIMEOUT_MS 9000
+#define STA_RETRY_COUNT        30
+#define STA_RETRY_GAP_MS       2000
+#define AP_MAX_WAIT_MS         0      // 0 = 配网模式无限等待
+
+// ==================== 按键时序 ====================
+#define BTN_DEBOUNCE_MS        25
+#define BTN_LONG_PRESS_MS      1000   // 上报 long_press
+#define BTN_SETUP_HOLD_MS      5000   // 按住 5s 进入配网
+#define BTN_DOUBLE_GAP_MS      300
+
+// ==================== 网络重连 ====================
+#define WS_RETRY_MIN_MS        1000
+#define WS_RETRY_MAX_MS        5000

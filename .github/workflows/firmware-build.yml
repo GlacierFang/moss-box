@@ -1,0 +1,53 @@
+name: 编译固件
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'firmware/**'
+      - '.github/workflows/firmware-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: firmware
+
+jobs:
+  build:
+    name: PlatformIO build (esp32-c3)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 缓存 PlatformIO 包
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: pio-pkg-${{ hashFiles('firmware/platformio.ini') }}-py3.11
+
+      # 钉死 platformio 6.1.18（与 abbot 一致，避免 SCons 4.11 的兼容问题）
+      - name: 装 PlatformIO
+        run: |
+          rm -rf ~/.platformio/penv
+          python -m pip install --upgrade pip
+          python -m pip install 'platformio==6.1.18'
+          pio --version
+
+      - name: 编译 firmware
+        run: pio run
+
+      - name: 上传 firmware.bin
+        uses: actions/upload-artifact@v4
+        with:
+          name: moss-box-firmware-bin
+          path: firmware/.pio/build/esp32-c3-devkitm-1/firmware.bin
+          if-no-files-found: error
