@@ -1,4 +1,5 @@
 #pragma once
+#include <stdint.h>
 
 enum ButtonEvent : uint8_t {
   BTN_EV_SINGLE = 0,
