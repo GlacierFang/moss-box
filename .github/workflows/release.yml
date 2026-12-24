@@ -1,0 +1,55 @@
+name: 发布 Release
+
+# 打 v* tag → 编译固件 → 自动创建 GitHub Release 并附上 firmware.bin。
+# 本地/日常编译仍走 firmware-build.yml（只出 artifact，不发版）。
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的 tag（例如 v0.1.4）'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 装 PlatformIO
+        run: pip install platformio
+
+      - name: 编译固件
+        working-directory: firmware
+        run: pio run -e esp32-c3-devkitm-1
+
+      - name: 创建 Release 并附上固件
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -e
+          BIN=firmware/.pio/build/esp32-c3-devkitm-1/firmware.bin
+          test -f "$BIN"
+          NOTES=$(mktemp)
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            git tag "$TAG" 2>/dev/null || true
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$BIN" --clobber
+          else
+            gh release create "$TAG" "$BIN" --title "$TAG" --generate-notes --notes-file "$NOTES" || \
+            gh release create "$TAG" "$BIN" --title "$TAG" --notes "见 CHANGELOG.md"
+          fi
