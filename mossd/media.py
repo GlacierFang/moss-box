@@ -12,7 +12,8 @@ from PIL import Image
 from .config import DATA, ZONES
 
 W, H = 320, 240
-DEFAULT_FPS = 10
+CONTENT_FPS = 20   # 素材内容帧率（转码一次，输出帧率由后台可调）
+DEFAULT_FPS = CONTENT_FPS
 DEFAULT_QFACTOR = 3
 LIGHTS_BYTES = len(ZONES) * 3  # 30
 
@@ -62,7 +63,7 @@ def _zone_colors(img):
     return bytes(out)
 
 
-def transcode(src, media_id, fps=DEFAULT_FPS, q=DEFAULT_QFACTOR, reset=True):
+def transcode(src, media_id, fps=CONTENT_FPS, q=DEFAULT_QFACTOR, reset=True):
     """把 MP4 转成 320×240 JPEG 帧序列 + lights.bin + thumb.jpg。返回 meta。"""
     src = Path(src)
     out = media_dir(media_id)

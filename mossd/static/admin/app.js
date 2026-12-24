@@ -62,67 +62,22 @@ async function refresh() {
 
 function renderMedia() {
   var m = S.media; if (!m) return;
-  var CATS = ['sunny','cloudy','overcast','rain','storm','snow'];
-  var PERS = ['dawn','day','dusk','night'];
-  var grid = '<div class="whead"></div>' + PERS.map(function (p) { return '<div class="whead">' + PCN[p] + '</div>'; }).join('');
-  CATS.forEach(function (cat) {
-    grid += '<div class="whead">' + WCN[cat] + '</div>';
-    PERS.forEach(function (per) {
-      var cell = null;
-      for (var i = 0; i < m.weather.length; i++) {
-        if (m.weather[i].category === cat && m.weather[i].period === per) { cell = m.weather[i]; break; }
-      }
-      if (!cell) { grid += '<div class="wcell"></div>'; return; }
-      var it = cell.item;
-      grid += '<div class="wcell">';
-      if (it && it.frames) {
-        grid += '<img src="' + API + '/thumb/' + esc(it.media_id || it.slot) + '?v=' + (it.created_at || it.frames || 0) + '" alt="">';
-        grid += '<div>' + it.frames + ' 帧 / ' + it.fps + 'fps</div>';
-        grid += '<div class="row"><select data-wloop="' + cell.slot + '">' + loopOpts(it.loop) + '</select><button data-wdel="' + cell.slot + '">删</button></div>';
-      } else {
-        grid += '<div class="empty">空</div>';
-      }
-      grid += '<input type="file" accept="video/mp4" data-wup="' + cell.slot + '" style="width:100%">';
-      grid += '</div>';
-    });
-  });
-  el('wgrid').innerHTML = grid;
-
+  if (S.cfg && S.cfg.media) {
+    var fps = String(S.cfg.media.fps || 15);
+    if (el('m-fps').querySelector('option[value="' + fps + '"]')) el('m-fps').value = fps;
+  }
   var cl = '';
   (m.custom || []).forEach(function (it, i) {
     cl += '<div class="ccard"><img src="' + API + '/thumb/' + esc(it.media_id) + '?v=' + (it.created_at || it.frames || 0) + '" alt="">' +
       '<div class="row"><input value="' + esc(it.name) + '" data-cname="' + it.id + '" style="flex:1;min-width:80px"></div>' +
-      '<div class="row"><select data-cloop="' + it.id + '">' + loopOpts(it.loop) + '</select>' +
-      '<button data-cup="' + it.id + '">↑</button><button data-cdown="' + it.id + '">↓</button>' +
+      '<div class="row"><button data-cup="' + it.id + '">↑</button><button data-cdown="' + it.id + '">↓</button>' +
       '<button data-cdel="' + it.id + '">删</button></div>' +
       '<div class="hint">' + (it.frames || 0) + ' 帧 / ' + (it.fps || 0) + 'fps</div></div>';
   });
   el('clist').innerHTML = cl || '<div class="hint">暂无自定义素材</div>';
 
-  el('wgrid').querySelectorAll('input[type=file]').forEach(function (inp) {
-    inp.onchange = async function () {
-      if (!inp.files[0]) return;
-      var fd = new FormData(); fd.append('file', inp.files[0]); fd.append('loop', 'crossfade');
-      var r = await fetch(API + '/media/weather/' + inp.dataset.wup + '/upload', {method: 'POST', body: fd});
-      var j = await r.json(); if (!j.ok) alert(j.error || '上传失败');
-      loadMedia();
-    };
-  });
-  el('wgrid').querySelectorAll('[data-wdel]').forEach(function (b) {
-    b.onclick = async function () { if (!confirm('删除该槽位？')) return; await jpost(API + '/media/weather/' + b.dataset.wdel, {}, 'DELETE'); loadMedia(); };
-  });
-  el('wgrid').querySelectorAll('[data-wloop]').forEach(function (s) {
-    s.onchange = async function () {
-      var it = (S.cfg.media.weather || {})[s.dataset.wloop]; if (!it) return;
-      it.loop = s.value; await jpost(API + '/config', {media: {weather: (function(){ var o={}; o[s.dataset.wloop]=it; return o; })()}}, 'PUT');
-      loadMedia();
-    };
-  });
   el('clist').querySelectorAll('[data-cname]').forEach(function (inp) {
     inp.onchange = async function () { await jpost(API + '/media/custom/' + inp.dataset.cname, {name: inp.value}); loadMedia(); };
-  });
-  el('clist').querySelectorAll('[data-cloop]').forEach(function (s) {
-    s.onchange = async function () { await jpost(API + '/media/custom/' + s.dataset.cloop, {loop: s.value}); loadMedia(); };
   });
   el('clist').querySelectorAll('[data-cdel]').forEach(function (b) {
     b.onclick = async function () { if (!confirm('删除该自定义主题？')) return; await jpost(API + '/media/custom/' + b.dataset.cdel, {}, 'DELETE'); loadMedia(); };
@@ -133,11 +88,6 @@ function renderMedia() {
   el('clist').querySelectorAll('[data-cdown]').forEach(function (b) {
     b.onclick = function () { moveCustom(b.dataset.cdown, 1); };
   });
-}
-function loopOpts(v) {
-  v = v || 'loop';
-  var opts = [['loop','直接循环'],['pingpong','往返'],['crossfade','淡入淡出']];
-  return opts.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('');
 }
 async function moveCustom(id, d) {
   var arr = (S.media.custom || []).map(function (it) { return it.id; });
@@ -176,7 +126,7 @@ function renderLamps() {
   S.cfg.lamps.white = S.cfg.lamps.white || {};
   el('w-start').value = lp.white.start || '07:00'; el('w-end').value = lp.white.end || '22:00';
   el('w-fi').value = lp.white.fade_in_min; el('w-fo').value = lp.white.fade_out_min;
-  el('w-color').value = toHex(lp.white.color || [255,220,170]);
+  el('w-color').value = toHex(lp.white_color || [255,220,170]);
   el('n-start').value = lp.night.start || '23:00'; el('n-end').value = lp.night.end || '07:00';
   el('n-ss').value = lp.night.screen_scale; el('n-as').value = lp.night.ambient_scale;
   el('n-off').checked = !!lp.night.screen_off;
@@ -204,7 +154,7 @@ el('lp-save').onclick = async function () {
     if (t === 'fixed') r.color = fromHex(el('tab-lamps').querySelector('[data-lcolor="' + i + '"]').value);
     roles.push(r);
   }
-  var payload = {lamps: {roles: roles, damping: Number(el('lp-damp').value), saturation: Number(el('lp-sat').value), brightness_max: Number(el('lp-bmax').value)}};
+  var payload = {lamps: {roles: roles, damping: Number(el('lp-damp').value), saturation: Number(el('lp-sat').value), brightness_max: Number(el('lp-bmax').value), white_color: fromHex(el('w-color').value)}};
   var res = await jpost(API + '/config', payload, 'PUT');
   if (!res.ok) { alert(res.error || '保存失败'); return; }
   S.cfg = res.config;
@@ -219,7 +169,7 @@ function flash(msg) {
 
 el('sys-save').onclick = async function () {
   var res = await jpost(API + '/config', {lamps: {
-    white: {start: el('w-start').value, end: el('w-end').value, fade_in_min: Number(el('w-fi').value), fade_out_min: Number(el('w-fo').value), color: fromHex(el('w-color').value)},
+    white: {start: el('w-start').value, end: el('w-end').value, fade_in_min: Number(el('w-fi').value), fade_out_min: Number(el('w-fo').value)},
     night: {start: el('n-start').value, end: el('n-end').value, screen_scale: Number(el('n-ss').value), ambient_scale: Number(el('n-as').value), screen_off: el('n-off').checked}
   }}, 'PUT');
   if (!res.ok) alert(res.error || '保存失败');
@@ -251,12 +201,17 @@ el('btn-custom-next').onclick = async function () {
   await jpost(API + '/runtime', {mode: 'custom', custom_index: (cur + 1) % n}); refresh();
 };
 el('btn-muted').onclick = async function () { await jpost(API + '/runtime', {muted: !(S.st && S.st.muted)}); refresh(); };
+el('m-fps-save').onclick = async function () {
+  var res = await jpost(API + '/config', {media: {fps: Number(el('m-fps').value)}}, 'PUT');
+  if (!res.ok) { alert(res.error || '保存失败'); return; }
+  S.cfg = res.config;
+  flash('已保存');
+};
 el('cu-upload').onclick = async function () {
   if (!el('cu-file').files[0]) { alert('请选择 MP4'); return; }
   var fd = new FormData();
   fd.append('file', el('cu-file').files[0]);
   fd.append('name', el('cu-name').value);
-  fd.append('loop', el('cu-loop').value);
   var r = await fetch(API + '/media/custom/upload', {method: 'POST', body: fd});
   var j = await r.json(); if (!j.ok) { alert(j.error || '上传失败'); return; }
   el('cu-name').value = ''; el('cu-file').value = '';

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>微缩气象景盒 · 后台</title>
-<link rel="stylesheet" href="static/style.css?v=4">
+<link rel="stylesheet" href="static/style.css?v=5">
 </head>
 <body>
 <header>
@@ -38,14 +38,26 @@
 
 <section id="tab-media" class="tab hidden">
   <div class="card">
-    <h3>天气素材池（6 × 4）</h3>
-    <div id="wgrid" class="wgrid"></div>
+    <h3>播放参数</h3>
+    <div class="row">
+      输出帧率
+      <select id="m-fps">
+        <option value="8">8 fps</option>
+        <option value="10">10 fps</option>
+        <option value="12">12 fps</option>
+        <option value="15">15 fps</option>
+        <option value="20">20 fps</option>
+        <option value="24">24 fps</option>
+        <option value="30">30 fps</option>
+      </select>
+      <button id="m-fps-save">保存帧率</button>
+    </div>
+    <p class="hint">天气素材池是固定的一套（6 类天气 × 4 时段），后台不展示也不调整。帧率越高越流畅，但设备端解码跟不上时会自动丢帧（只保留最新画面）。</p>
   </div>
   <div class="card">
     <h3>自定义主题（最多 10 组）</h3>
     <div class="row">
       <input id="cu-name" placeholder="显示名称（中文）">
-      <select id="cu-loop"><option value="loop">直接循环</option><option value="pingpong">往返</option><option value="crossfade">首尾淡入淡出</option></select>
       <input id="cu-file" type="file" accept="video/mp4">
       <button id="cu-upload">上传</button>
     </div>
@@ -73,6 +85,10 @@
       <label>氛围灯最高亮度 <input id="lp-bmax" type="range" min="0" max="255" step="1"><span id="lp-bmax-out"></span></label>
       <p class="hint">限制吸色灯珠的最亮程度；夜里想柔和就往下调。</p>
     </div>
+    <div class="slider">
+      <label>白光主灯颜色 <input id="w-color" type="color"></label>
+      <p class="hint">所有「白光主灯」角色共用这一个颜色（全局一份）。</p>
+    </div>
     <div class="row"><button id="lp-save">保存灯光编排</button></div>
   </div>
 </section>
@@ -94,8 +110,8 @@
       开灯 <input id="w-start" type="time"> 关灯 <input id="w-end" type="time">
       缓亮 <input id="w-fi" type="number" min="0" max="120" style="width:70px"> 分
       缓暗 <input id="w-fo" type="number" min="0" max="120" style="width:70px"> 分
-      <input id="w-color" type="color">
     </div>
+    <p class="hint">白光颜色在「灯光编排」里设置。</p>
   </div>
   <div class="card">
     <h3>夜间压暗策略</h3>
@@ -109,6 +125,6 @@
   </div>
 </section>
 </main>
-<script src="static/app.js?v=6"></script>
+<script src="static/app.js?v=7"></script>
 </body>
 </html>

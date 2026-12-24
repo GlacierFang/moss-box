@@ -96,24 +96,19 @@ def make_routes(engine: Engine):
             for sub in ("white", "night"):
                 if sub in lp and isinstance(lp[sub], dict):
                     cfg["lamps"][sub].update(lp[sub])
+            if "white_color" in lp:
+                col = lp["white_color"] or [255, 220, 170]
+                cfg["lamps"]["white_color"] = [max(0, min(255, int(c))) for c in list(col)[:3]]
         if "weather" in body and isinstance(body["weather"], dict):
             if "refresh_min" in body["weather"]:
                 cfg["weather"]["refresh_min"] = max(1, int(body["weather"]["refresh_min"]))
         if "media" in body and isinstance(body["media"], dict):
             m = body["media"]
-            if isinstance(m.get("weather"), dict):
-                for slot, it in m["weather"].items():
-                    if slot in cfg["media"]["weather"] and isinstance(it, dict):
-                        for k in ("loop", "crossfade", "name"):
-                            if k in it:
-                                cfg["media"]["weather"][slot][k] = it[k]
-            if isinstance(m.get("custom"), list):
-                by_id = {x["id"]: x for x in cfg["media"].get("custom") or []}
-                for it in m["custom"]:
-                    if isinstance(it, dict) and it.get("id") in by_id:
-                        for k in ("name", "loop", "crossfade"):
-                            if k in it:
-                                by_id[it["id"]][k] = it[k]
+            if "fps" in m:
+                try:
+                    cfg["media"]["fps"] = max(1, min(30, int(m["fps"])))
+                except (TypeError, ValueError):
+                    return _json_err("media.fps 必须是 1-30 的整数")
         engine.save_cfg()
         return JSONResponse({"ok": True, "config": engine.cfg})
 
@@ -170,28 +165,7 @@ def make_routes(engine: Engine):
         f = form.get("file")
         if f is None:
             return None, None, form, _json_err("缺少 file 字段")
-        loop = str(form.get("loop") or "loop")
-        if loop not in ("loop", "pingpong", "crossfade"):
-            loop = "loop"
-        crossfade = float(form.get("crossfade") or 0.8)
-        return f, {"loop": loop, "crossfade": crossfade}, form, None
-
-    async def api_upload_weather(request):
-        slot = request.path_params["slot"]
-        cat, _, per = slot.partition("_")
-        if cat not in ("sunny", "cloudy", "overcast", "rain", "storm", "snow") or per not in ("dawn", "day", "dusk", "night"):
-            return _json_err("非法槽位: %s" % slot)
-        f, opts, form, err = await _save_upload(request)
-        if err:
-            return err
-        adir = ASSETS / "weather"
-        adir.mkdir(parents=True, exist_ok=True)
-        dest = adir / f"{slot}.mp4"
-        with open(dest, "wb") as out:
-            shutil.copyfileobj(f.file, out)
-        job_id = f"weather:{slot}"
-        jobs.start(job_id, slot, opts, dest)
-        return JSONResponse({"ok": True, "job": job_id})
+        return f, {}, form, None
 
     async def api_upload_custom(request):
         f, opts, form, err = await _save_upload(request)
@@ -209,7 +183,7 @@ def make_routes(engine: Engine):
         with open(dest, "wb") as out:
             shutil.copyfileobj(f.file, out)
         item = {"id": cid, "name": name or f"自定义 {len(items) + 1}",
-                "media_id": media_id, "loop": opts["loop"], "crossfade": opts["crossfade"]}
+                "media_id": media_id}
         jobs.start(f"custom:{cid}", media_id, opts, dest, extra=item)
         return JSONResponse({"ok": True, "job": f"custom:{cid}"})
 
@@ -220,9 +194,6 @@ def make_routes(engine: Engine):
             if it["id"] == cid:
                 if "name" in body:
                     it["name"] = str(body["name"]).strip()[:40] or it["name"]
-                for k in ("loop", "crossfade"):
-                    if k in body:
-                        it[k] = body[k]
                 engine.save_cfg()
                 return JSONResponse({"ok": True, "item": it})
         return _json_err("找不到自定义素材", 404)
@@ -253,15 +224,6 @@ def make_routes(engine: Engine):
         engine.save_cfg()
         return JSONResponse({"ok": True, "custom": new})
 
-    async def api_weather_delete(request):
-        slot = request.path_params["slot"]
-        w = engine.cfg["media"].get("weather") or {}
-        if slot in w:
-            del w[slot]
-            engine.save_cfg()
-            return JSONResponse({"ok": True})
-        return _json_err("槽位为空", 404)
-
     async def api_thumb(request):
         mid = request.path_params["mid"]
         if not all(c.isalnum() or c in "_-" for c in mid):
@@ -290,8 +252,6 @@ def make_routes(engine: Engine):
         Route("/admin/api/weather/geocode", api_geocode, methods=["POST"]),
         Route("/admin/api/weather/refresh", api_weather_refresh, methods=["POST"]),
         Route("/admin/api/media", api_media_list),
-        Route("/admin/api/media/weather/{slot}/upload", api_upload_weather, methods=["POST"]),
-        Route("/admin/api/media/weather/{slot}", api_weather_delete, methods=["DELETE"]),
         Route("/admin/api/media/custom/upload", api_upload_custom, methods=["POST"]),
         Route("/admin/api/media/custom/{cid}", api_custom_update, methods=["POST"]),
         Route("/admin/api/media/custom/{cid}", api_custom_delete, methods=["DELETE"]),
@@ -307,6 +267,7 @@ def create_app(engine: Engine):
     async def device_ws(ws: WebSocket):
         await ws.accept()
         engine.devices.add(ws)
+        engine.ready[ws] = True
         log.info("device connected: %s (total %d)", ws.client, len(engine.devices))
         try:
             while True:
@@ -314,6 +275,9 @@ def create_app(engine: Engine):
                 try:
                     msg = json.loads(raw)
                 except Exception:
+                    continue
+                if msg.get("event") == "ack":
+                    engine.ready[ws] = True
                     continue
                 if msg.get("event") == "button":
                     action = msg.get("action")
@@ -326,6 +290,8 @@ def create_app(engine: Engine):
             log.exception("device ws error")
         finally:
             engine.devices.discard(ws)
+            engine.ready.pop(ws, None)
+            engine.sent_at.pop(ws, None)
             log.info("device disconnected (total %d)", len(engine.devices))
 
     routes.append(WebSocketRoute("/device", device_ws))

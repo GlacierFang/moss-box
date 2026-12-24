@@ -17,7 +17,7 @@ class Jobs:
     def bind(self, engine):
         self.engine = engine
 
-    def start(self, job_id, media_id, opts, src, extra=None, fps=10):
+    def start(self, job_id, media_id, opts, src, extra=None, fps=None):
         with self._lock:
             self._jobs[job_id] = {"id": job_id, "state": "running", "media_id": media_id,
                                   "started": time.time(), "error": None, "progress": "queued"}
@@ -32,10 +32,9 @@ class Jobs:
     def _run(self, job_id, media_id, opts, src, extra, fps):
         try:
             self._set(job_id, progress="ffmpeg 抽帧")
-            meta = media.transcode(src, media_id, fps=fps)
+            meta = media.transcode(src, media_id, fps=fps or media.CONTENT_FPS)
             self._set(job_id, progress="写入配置")
-            meta["loop"] = opts.get("loop", "loop")
-            meta["crossfade"] = opts.get("crossfade", 0.8)
+            meta["loop"] = "loop"
             p = media.media_dir(media_id) / "meta.json"
             import json
             p.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")

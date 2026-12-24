@@ -102,6 +102,8 @@ static void processPendingFrame() {
     }
   }
   netConsumeFrame();
+  // 背压：画完才 ack，服务端在此之前不再发下一帧（服务端丢旧帧、只保留最新）
+  netSendText("{\"event\":\"ack\"}");
 }
 
 void setup() {

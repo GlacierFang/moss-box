@@ -1,11 +1,8 @@
 """播放引擎：选片 → 帧定位（loop/pingpong/crossfade）→ 灯珠混色/阻尼/作息 → 19B 头 + JPEG。"""
 import asyncio
-import io
 import logging
 import time
 from datetime import datetime
-
-from PIL import Image
 
 from . import media, weather
 from .config import DATA, ZONES
@@ -37,7 +34,9 @@ class Engine:
         self.last_jpeg = None
         self.last_tick = 0.0
         self._stop = None
-        self._blend_cache = {}
+        self.ready = {}       # ws -> 是否可以再发一帧（设备 ack 放行）
+        self.sent_at = {}     # ws -> 上次发送时间
+        self.dropped = 0      # 因设备未 ack 而丢弃的帧数
 
     # ---------- 选片 ----------
     def _pick_slot(self, category, period):
@@ -69,50 +68,15 @@ class Engine:
 
     # ---------- 帧定位 ----------
     def frame_at(self, item, elapsed):
-        """返回 (jpeg_bytes, 取灯色的帧号, 说明)。"""
+        """返回 (jpeg_bytes, 取灯色的帧号)。固定直接循环；输出帧率与内容帧率解耦。"""
         mid = item.get("media_id") or item.get("id")
         n = int(item.get("frames") or 0)
-        fps = float(item.get("fps") or 10)
+        cfps = float(item.get("fps") or media.CONTENT_FPS)
         if n <= 0:
             return None, 0
-        t = max(0, int(elapsed * fps))
-        loop = item.get("loop") or "loop"
-        if loop == "pingpong" and n > 1:
-            period = 2 * n - 2
-            p = t % period
-            idx = p if p < n else period - p
-            return media.frame_bytes(mid, idx), idx
-        if loop == "crossfade":
-            c = round(float(item.get("crossfade") or 0.8) * fps)
-            if 0 < c and 2 * c < n:
-                p = t % n
-                if p >= n - c:
-                    k = p - (n - c)
-                    alpha = (k + 1) / (c + 1)
-                    a = media.frame_bytes(mid, p)
-                    b = media.frame_bytes(mid, k)
-                    if a and b:
-                        blended = self._blend(mid, p, k, alpha)
-                        return blended, p
-                return media.frame_bytes(mid, p), p
-        p = t % n
-        return media.frame_bytes(mid, p), p
-
-    def _blend(self, mid, p, k, alpha):
-        key = (mid, p, k)
-        cached = self._blend_cache.get(key)
-        if cached is not None:
-            return cached
-        a = Image.open(io.BytesIO(media.frame_bytes(mid, p))).convert("RGB")
-        b = Image.open(io.BytesIO(media.frame_bytes(mid, k))).convert("RGB")
-        out = Image.blend(a, b, max(0.0, min(1.0, alpha)))
-        buf = io.BytesIO()
-        out.save(buf, "JPEG", quality=80)
-        data = buf.getvalue()
-        if len(self._blend_cache) > 64:
-            self._blend_cache.clear()
-        self._blend_cache[key] = data
-        return data
+        t = max(0, int(elapsed * cfps))
+        idx = t % n
+        return media.frame_bytes(mid, idx), idx
 
     # ---------- 灯光 ----------
     def white_factor(self, now):
@@ -158,8 +122,7 @@ class Engine:
         backlight = 0 if (muted or (night and night_cfg.get("screen_off"))) else round(255 * screen_scale)
 
         white_f = self.white_factor(now)
-        wcfg = lp["white"]
-        wcolor = _scale(tuple(wcfg.get("color") or WHITE_DEFAULT), white_f)
+        wcolor = _scale(tuple(lp.get("white_color") or WHITE_DEFAULT), white_f)
 
         damping = max(0.0, min(1.0, float(lp.get("damping") if lp.get("damping") is not None else 0.12)))
         sat = float(lp.get("saturation") if lp.get("saturation") is not None else 1.0)
@@ -243,6 +206,15 @@ class Engine:
         self.save_cfg()
         return rt
 
+    def _slot_cn(self, key):
+        """sunny_day → 晴·昼（只读展示用）。"""
+        if not key or "_" not in key:
+            return key or ""
+        cat, _, per = key.partition("_")
+        cn = weather.WEATHER_CN.get(cat) or cat
+        pcn = weather.PERIOD_CN.get(per, per)
+        return f"{cn}·{pcn}"
+
     def status(self, now=None):
         now = now or datetime.now(weather.TZ_CN).replace(tzinfo=None)
         key, item = self.selection(now)
@@ -257,7 +229,7 @@ class Engine:
             "muted": bool(self.cfg["runtime"].get("muted")),
             "custom_index": self.cfg["runtime"].get("custom_index"),
             "play_key": key,
-            "play_name": (item or {}).get("name") or key,
+            "play_name": (item or {}).get("name") or self._slot_cn(key),
             "weather": {"code": cache.get("code"), "temp": cache.get("temp"),
                         "category": cat, "category_cn": weather.WEATHER_CN.get(cat),
                         "period": period, "period_cn": weather.PERIOD_CN.get(period, period),
@@ -269,30 +241,49 @@ class Engine:
             "backlight": backlight,
             "lamps": [list(c) for c in lamps],
             "last_tick": self.last_tick,
+            "fps": self.out_fps(),
+            "dropped": self.dropped,
             "has_frame": self.last_jpeg is not None,
             "frame_bytes": len(self.last_jpeg or b""),
         }
 
     # ---------- 后台循环 ----------
+    def out_fps(self):
+        try:
+            fps = float(self.cfg["media"].get("fps") or 15)
+        except (TypeError, ValueError):
+            fps = 15.0
+        return max(1.0, min(30.0, fps))
+
     async def broadcast_loop(self):
         while True:
             try:
-                fps = 10.0
-                key, item = self.selection()
-                if item and item.get("fps"):
-                    fps = float(item["fps"])
+                fps = self.out_fps()
                 header, jpeg = self.tick()
                 if jpeg is not None and self.devices:
                     msg = header + jpeg
+                    now = time.time()
                     dead = []
                     for ws in list(self.devices):
+                        # 设备端画完一帧才 ack；未 ack 说明设备还在忙 → 本帧直接丢掉，
+                        # 下次只发最新帧（丢旧帧、不堆积、不撕裂）
+                        if not self.ready.get(ws, True):
+                            if now - self.sent_at.get(ws, 0.0) > 1.5:
+                                self.ready[ws] = True
+                            else:
+                                self.dropped += 1
+                                continue
                         try:
                             await ws.send_bytes(msg)
+                            self.ready[ws] = False
+                            self.sent_at[ws] = now
                         except Exception:
                             dead.append(ws)
                     for ws in dead:
                         self.devices.discard(ws)
-                await asyncio.sleep(max(1.0 / max(fps, 1.0), 0.01))
+                        self.ready.pop(ws, None)
+                        self.sent_at.pop(ws, None)
+                await asyncio.sleep(1.0 / fps)
             except asyncio.CancelledError:
                 raise
             except Exception:
