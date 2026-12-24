@@ -229,7 +229,9 @@ class Engine:
             "muted": bool(self.cfg["runtime"].get("muted")),
             "custom_index": self.cfg["runtime"].get("custom_index"),
             "play_key": key,
-            "play_name": (item or {}).get("name") or self._slot_cn(key),
+            "play_name": self._slot_cn(key) if key in weather.WEATHER_CN or
+                          (key and key.split("_")[0] in weather.WEATHER_CN)
+                          else ((item or {}).get("name") or key),
             "weather": {"code": cache.get("code"), "temp": cache.get("temp"),
                         "category": cat, "category_cn": weather.WEATHER_CN.get(cat),
                         "period": period, "period_cn": weather.PERIOD_CN.get(period, period),
