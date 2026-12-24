@@ -55,21 +55,16 @@ def test_frame_positions():
         return b"J"
     media_mod.frame_bytes = fake
     try:
-        item = {"media_id": "m", "frames": 5, "fps": 10, "loop": "loop"}
+        # 2026-12-24：循环统一「直接循环」，内容帧率与输出帧率解耦
+        item = {"media_id": "m", "frames": 5, "fps": 10}
         j, idx = e.frame_at(item, 0.0); assert idx == 0
         j, idx = e.frame_at(item, 0.45); assert idx == 4
         j, idx = e.frame_at(item, 0.5); assert idx == 0
 
-        item2 = dict(item, loop="pingpong")
-        assert e.frame_at(item2, 0.0)[1] == 0
-        assert e.frame_at(item2, 0.4)[1] == 4
-        assert e.frame_at(item2, 0.5)[1] == 3
-        assert e.frame_at(item2, 0.7)[1] == 1
-
-        item3 = dict(item, loop="crossfade", crossfade=0.2)  # c=2
-        e._blend = lambda *a: b"B"
-        assert e.frame_at(item3, 0.0)[1] == 0
-        assert e.frame_at(item3, 0.4)[1] == 4
+        # 内容帧率 20fps：elapsed 1.0s → 第 20 帧 % 5 = 0
+        item20 = {"media_id": "m", "frames": 5, "fps": 20}
+        assert e.frame_at(item20, 1.0)[1] == 0
+        assert e.frame_at(item20, 1.15)[1] == 3
     finally:
         media_mod.frame_bytes = orig
 

@@ -46,6 +46,7 @@ async def main():
                 continue
             n += 1
             bytes_total += len(msg)
+            await ws.send(json.dumps({"event": "ack"}))  # 画完即 ack，服务端才发下一帧
             if not isinstance(msg, (bytes, bytearray)) or len(msg) < 19:
                 print("BAD frame len", len(msg), flush=True)
                 continue
