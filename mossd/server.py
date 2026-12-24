@@ -99,6 +99,11 @@ def make_routes(engine: Engine):
             if "white_color" in lp:
                 col = lp["white_color"] or [255, 220, 170]
                 cfg["lamps"]["white_color"] = [max(0, min(255, int(c))) for c in list(col)[:3]]
+            if "white_brightness" in lp:
+                try:
+                    cfg["lamps"]["white_brightness"] = max(0, min(255, int(lp["white_brightness"])))
+                except (TypeError, ValueError):
+                    return _json_err("lamps.white_brightness 必须是 0-255 的整数")
         if "weather" in body and isinstance(body["weather"], dict):
             if "refresh_min" in body["weather"]:
                 cfg["weather"]["refresh_min"] = max(1, int(body["weather"]["refresh_min"]))

@@ -1,14 +1,17 @@
 #include "leds.h"
 #include "config.h"
+#include "settings.h"
 #include <Adafruit_NeoPixel.h>
 
 static Adafruit_NeoPixel strip(LED_COUNT, PIN_LED, NEO_GRB + NEO_KHZ800);
 static uint8_t last[18];
 static bool inited = false;
+static bool ledGrb = true;   // true=GRB（默认），false=RGB
 
-void ledsInit() {
+void ledsInit(const DevSettings &s) {
+  ledGrb = (s.ledGrb != 0);
   strip.begin();
-  strip.setBrightness(LED_BRIGHTNESS);
+  strip.setBrightness(s.ledBrightness ? s.ledBrightness : 1);
   strip.clear();
   strip.show();
   for (int i = 0; i < 18; i++) last[i] = 0;
@@ -23,10 +26,13 @@ void ledsSet(const uint8_t rgb[18]) {
   }
   if (!changed) return;
   for (int i = 0; i < LED_COUNT; i++) {
-    strip.setPixelColor(i, rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]);
-    last[i * 3] = rgb[i * 3];
-    last[i * 3 + 1] = rgb[i * 3 + 1];
-    last[i * 3 + 2] = rgb[i * 3 + 2];
+    uint8_t r = rgb[i * 3], g = rgb[i * 3 + 1], b = rgb[i * 3 + 2];
+    // 灯珠固定按 GRB 声明：RGB 灯珠时交换 R/B 再写
+    if (ledGrb) strip.setPixelColor(i, r, g, b);
+    else        strip.setPixelColor(i, g, r, b);
+    last[i * 3] = r;
+    last[i * 3 + 1] = g;
+    last[i * 3 + 2] = b;
   }
   strip.show();
 }

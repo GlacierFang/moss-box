@@ -124,6 +124,7 @@ class Engine:
 
         white_f = self.white_factor(now)
         wcolor = _scale(tuple(lp.get("white_color") or WHITE_DEFAULT), white_f)
+        wb = max(0.0, min(1.0, float(lp.get("white_brightness") if lp.get("white_brightness") is not None else 255) / 255.0))
 
         damping = max(0.0, min(1.0, float(lp.get("damping") if lp.get("damping") is not None else 0.12)))
         sat = float(lp.get("saturation") if lp.get("saturation") is not None else 1.0)
@@ -135,7 +136,7 @@ class Engine:
             role = roles[i] if i < len(roles) else {"type": "off"}
             typ = role.get("type", "off")
             if typ == "white":
-                target = wcolor
+                target = _scale(wcolor, wb)
             elif typ == "fixed" and not muted:
                 target = _scale(tuple(role.get("color") or (127, 127, 127)), bmax * amb_scale)
             elif typ == "ambient" and not muted:

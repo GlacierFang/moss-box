@@ -33,6 +33,7 @@ DEFAULTS = {
         "saturation": 1.0,
         "brightness_max": 255,
         "white_color": [255, 220, 170],
+        "white_brightness": 255,
         "white": {"start": "07:00", "end": "22:00", "fade_in_min": 15, "fade_out_min": 15},
         "night": {"start": "23:00", "end": "07:00", "screen_scale": 0.4,
                   "ambient_scale": 0.6, "screen_off": False},

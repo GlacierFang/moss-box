@@ -1,6 +1,7 @@
 #include "provision.h"
 #include "config.h"
 #include "button.h"
+#include "settings.h"
 #include <Arduino.h>
 #include <string.h>
 #include <esp_task_wdt.h>
@@ -97,7 +98,8 @@ button{width:100%;margin-top:16px;padding:11px;border:0;border-radius:8px;backgr
 static const char PAGE_TAIL[] PROGMEM = R"rawliteral(）</label>
 <input id="host" name="host" value=")rawliteral";
 static const char PAGE_TAIL2[] PROGMEM = R"rawliteral(" required>
-<button type="submit">保存并重启</button></form>
+<button type="submit">保存并重启</button>
+<a href="/settings" style="display:block;margin-top:14px;color:#6B9E78;font-size:14px;text-align:center">显示与灯珠设置 →</a></form>
 <script>
 fetch('/scan').then(r=>r.json()).then(list=>{
   var box=document.getElementById('aps');
@@ -158,12 +160,85 @@ static void handleSave() {
   ESP.restart();
 }
 
+static String okPage(const char *msg) {
+  String h = "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>";
+  h += "<body style='background:#0F1115;color:#E8ECEF;font-family:system-ui,sans-serif;padding:24px'><h3>";
+  h += msg;
+  h += "</h3></body></html>";
+  return h;
+}
+
+static String settingsPage(const DevSettings &s) {
+  String h;
+  h.reserve(4200);
+  h += "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>";
+  h += "<title>moss-box 显示与灯珠</title><style>body{font-family:system-ui,sans-serif;background:#0F1115;color:#E8ECEF;margin:0;padding:20px}";
+  h += ".card{background:#181C20;border:1px solid #2A3038;border-radius:10px;padding:16px;max-width:460px;margin:0 auto}";
+  h += ".sec{margin-top:14px;color:#E8ECEF;font-size:15px;font-weight:600}";
+  h += "select,input[type=range]{width:100%;box-sizing:border-box;margin-top:4px;padding:9px;border-radius:7px;border:1px solid #2A3038;background:#0F1115;color:#E8ECEF}";
+  h += "button{width:100%;margin-top:18px;padding:11px;border:0;border-radius:8px;background:#6B9E78;color:#0F1115;font-weight:700}";
+  h += "p{font-size:12px;color:#8A94A0;line-height:1.6}</style></head><body><div class='card'><h1>显示与灯珠设置</h1>";
+  h += "<form method='POST' action='/settings/save'>";
+  h += "<div class='sec'>屏幕旋转</div><select name='rot'>";
+  for (int i = 0; i < 4; i++) {
+    h += "<option value='" + String(i) + "'" + (s.rot == i ? " selected" : "") + ">" + String(i * 90) + " 度</option>";
+  }
+  h += "</select>";
+  h += "<div class='sec'>屏幕反色</div><select name='inv'>";
+  h += "<option value='0'" + String(s.invert ? "" : " selected") + ">正常</option>";
+  h += "<option value='1'" + String(s.invert ? " selected" : "") + ">反色</option></select>";
+  h += "<div class='sec'>屏幕色彩序</div><select name='rgb'>";
+  h += "<option value='0'" + String(s.rgbOrder ? "" : " selected") + ">RGB（正常）</option>";
+  h += "<option value='1'" + String(s.rgbOrder ? " selected" : "") + ">BGR（红蓝互换）</option></select>";
+  h += "<div class='sec'>灯珠色序</div><select name='ledord'>";
+  h += "<option value='1'" + String(s.ledGrb ? " selected" : "") + ">GRB（WS2812B 常见）</option>";
+  h += "<option value='0'" + String(s.ledGrb ? "" : " selected") + ">RGB</option></select>";
+  h += "<div class='sec'>灯珠亮度 " + String(s.ledBrightness) + "</div>";
+  h += "<input type='range' name='ledbrt' min='1' max='255' value='" + String(s.ledBrightness) + "'>";
+  h += "<button type='submit'>保存并重启</button></form>";
+  h += "<form method='POST' action='/settings/reset'><button type='submit' style='background:#5A6570'>恢复出厂设置并重启</button></form>";
+  h += "<p>设置保存在设备内部，不用重新烧固件；保存后设备自动重启生效。<br>如果画面方向/颜色不对，改这里最快。</p>";
+  h += "</div></body></html>";
+  return h;
+}
+
+static void handleSettings() {
+  DevSettings s;
+  settingsLoad(&s);
+  s_http.send(200, "text/html", settingsPage(s));
+}
+
+static void handleSettingsSave() {
+  DevSettings s;
+  settingsLoad(&s);
+  s.rot = (uint8_t)constrain(s_http.arg("rot").toInt(), 0, 3);
+  s.invert = (s_http.arg("inv") == "1") ? 1 : 0;
+  s.rgbOrder = (s_http.arg("rgb") == "1") ? 1 : 0;
+  s.ledGrb = (s_http.arg("ledord") == "0") ? 0 : 1;
+  int brt = s_http.arg("ledbrt").toInt();
+  s.ledBrightness = (uint8_t)constrain(brt > 0 ? brt : LED_BRIGHTNESS, 1, 255);
+  settingsSave(&s);
+  s_http.send(200, "text/html", okPage("已保存，设备正在重启…"));
+  delay(800);
+  ESP.restart();
+}
+
+static void handleSettingsReset() {
+  DevSettings s;
+  settingsResetToDefaults(&s);
+  s_http.send(200, "text/html", okPage("已恢复出厂设置，设备正在重启…"));
+  delay(800);
+  ESP.restart();
+}
 static void setupRoutes() {
   if (s_routesReady) return;
   s_routesReady = true;
   s_http.on("/", HTTP_GET, handleRoot);
   s_http.on("/scan", HTTP_GET, handleScan);
   s_http.on("/save", HTTP_POST, handleSave);
+  s_http.on("/settings", HTTP_GET, handleSettings);
+  s_http.on("/settings/save", HTTP_POST, handleSettingsSave);
+  s_http.on("/settings/reset", HTTP_POST, handleSettingsReset);
   s_http.onNotFound([]() {
     s_http.sendHeader("Location", "http://192.168.4.1/", true);
     s_http.send(302, "text/plain", "");

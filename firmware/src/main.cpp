@@ -8,14 +8,18 @@
 #include "button.h"
 #include "provision.h"
 #include "net.h"
+#include "settings.h"
 
 static ProvCreds s_creds;
 static volatile bool s_provMode = false;
+static DevSettings s_settings;
 
 static void wdtInit() {
-  // 保持 IDF 默认 TWDT（监控 idle 任务）；不把 loop 任务挂进 TWDT ——
-  // Wi-Fi/WS 连接是阻塞调用，挂进去会在弱网时被看门狗误杀。
-  // 主循环里仍定期喂狗，避免日后开启 loop 监控时被卡住。
+  // 显式配置 TWDT：15s 超时 + 订阅 loop 任务（Wi-Fi 阻塞期间主循环里会喂狗）；
+  // idle 任务仍由 IDF 默认订阅。两者在正常路径上都不该超时。
+  if (esp_task_wdt_init(15000, true, true) == ESP_OK) {
+    esp_task_wdt_add(NULL);
+  }
 }
 static inline void wdtFeed() {
   esp_task_wdt_reset();
@@ -112,8 +116,9 @@ void setup() {
   Serial.printf("\n[moss-box] fw %s\n", FW_VERSION);
   wdtInit();
   buttonInit(onButton);
-  displayInit();
-  ledsInit();
+  settingsLoad(&s_settings);
+  displayInit(s_settings);
+  ledsInit(s_settings);
 
   if (provLoad(&s_creds) && wifiConnect(s_creds)) {
     netSetup(s_creds.host, s_creds.port);

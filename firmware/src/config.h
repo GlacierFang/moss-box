@@ -1,7 +1,7 @@
 #pragma once
 
 // ==================== 固件版本 ====================
-#define FW_VERSION "0.1.2"
+#define FW_VERSION "0.1.3"
 
 // ==================== 引脚（ESP32-C3 SuperMini，Type-C 朝上） ====================
 #define PIN_SCL 4    // 屏 SPI 时钟
@@ -13,16 +13,19 @@
 #define PIN_LED 1    // WS2812 数据
 #define PIN_BTN 0    // 物理按键（内部上拉，按下接地）
 
-// ==================== 屏幕校准（上机后再调） ====================
-#define SCREEN_ROTATION   1       // 0..3；1 = 横屏 320x240
-#define SCREEN_INVERT     false
-#define SCREEN_RGB_ORDER  false
+// ==================== 屏幕校准（内置出厂默认） ====================
+// 这些是“出厂默认值”，会被 NVS 里的网页设置覆盖；
+// 网页：按住 5 秒进设置模式 → AP 热点 → 192.168.4.1 → 显示与灯珠
+#define DISP_ROTATION     1       // 0..3；1 = 横屏 320x240
+#define DISP_INVERT       false
+#define DISP_RGB_ORDER    false   // false=RGB 正常, true=BGR
 #define SCREEN_PANEL_W    240
 #define SCREEN_PANEL_H    320
 
 // ==================== 灯带 ====================
 #define LED_COUNT 6
-#define LED_BRIGHTNESS 255        // NeoPixel 驱动级最大亮度（协议 1B 背光只管屏幕背光）
+#define LED_BRIGHTNESS 200        // NeoPixel 驱动级亮度（内置默认，网页可调）
+#define LED_ORDER_GRB   true      // true=GRB(WS2812B 常见), false=RGB
 
 // ==================== 协议 ====================
 #define PROTO_HEADER_LEN 19       // 1B 背光 + 6xRGB

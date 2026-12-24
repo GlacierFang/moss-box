@@ -174,6 +174,8 @@ function renderLamps() {
   el('w-start').value = lp.white.start || '07:00'; el('w-end').value = lp.white.end || '22:00';
   el('w-fi').value = lp.white.fade_in_min; el('w-fo').value = lp.white.fade_out_min;
   el('w-color').value = toHex(lp.white_color || [255,220,170]);
+  el('lp-wbrt').value = (lp.white_brightness == null ? 255 : lp.white_brightness);
+  updateLampOuts();
   el('n-start').value = lp.night.start || '23:00'; el('n-end').value = lp.night.end || '07:00';
   el('n-ss').value = lp.night.screen_scale; el('n-as').value = lp.night.ambient_scale;
   el('n-off').checked = !!lp.night.screen_off;
@@ -185,10 +187,12 @@ function updateLampOuts() {
   el('lp-damp-out').textContent = d.toFixed(2) + '（' + dname + '）';
   el('lp-sat-out').textContent = s.toFixed(2);
   el('lp-bmax-out').textContent = String(b);
+  el('lp-wbrt-out').textContent = String(el('lp-wbrt').value);
 }
 el('lp-damp').oninput = updateLampOuts;
 el('lp-sat').oninput = updateLampOuts;
 el('lp-bmax').oninput = updateLampOuts;
+el('lp-wbrt').oninput = updateLampOuts;
 function toHex(c) { return '#' + c.map(function (v) { return ('0' + Math.round(v).toString(16)).slice(-2); }).join(''); }
 function fromHex(h) { return [1,3,5].map(function (i) { return parseInt(h.slice(i, i + 2), 16); }); }
 
@@ -202,7 +206,7 @@ el('lp-save').onclick = async function () {
     if (cur.type === 'fixed') r.color = cur.color || [127, 127, 127];
     roles.push(r);
   }
-  var payload = {lamps: {roles: roles, damping: Number(el('lp-damp').value), saturation: Number(el('lp-sat').value), brightness_max: Number(el('lp-bmax').value), white_color: fromHex(el('w-color').value)}};
+  var payload = {lamps: {roles: roles, damping: Number(el('lp-damp').value), saturation: Number(el('lp-sat').value), brightness_max: Number(el('lp-bmax').value), white_color: fromHex(el('w-color').value), white_brightness: Number(el('lp-wbrt').value)}};
   var res = await jpost(API + '/config', payload, 'PUT');
   if (!res.ok) { alert(res.error || '保存失败'); return; }
   S.cfg = res.config;
