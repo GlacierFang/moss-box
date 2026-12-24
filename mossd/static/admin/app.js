@@ -248,6 +248,39 @@ el('m-fps-save').onclick = async function () {
   S.cfg = res.config;
   flash('已保存');
 };
+var toastTimer = null;
+function toast(msg, ms) {
+  var t = el('toast');
+  if (!t) { alert(msg); return; }
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { t.classList.add('hidden'); }, ms || 2600);
+}
+
+// 等转码任务结束：结束即刷新素材列表（上传接口立即返回，素材要等转码完才入列）
+function waitJob(jobId) {
+  var tries = 0;
+  var t = setInterval(function () {
+    tries += 1;
+    jget(API + '/state').then(function (st) {
+      var j = ((st || {}).jobs || {})[jobId];
+      if (j && (j.state === 'done' || j.state === 'error')) {
+        clearInterval(t);
+        if (j.state === 'done') {
+          loadMedia();
+          toast('转码完成，已加入素材库');
+        } else {
+          toast('转码失败：' + (j.error || '未知错误'));
+        }
+      } else if (tries > 120) {
+        clearInterval(t);
+        toast('转码超时，请刷新页面查看');
+      }
+    }).catch(function () {});
+  }, 1500);
+}
+
 // 上传走 XHR：能显示进度，且失败时给出可读提示（隧道抖动会回 502 非 JSON）
 function uploadWithProgress(url, fd, onProgress) {
   return new Promise(function (resolve, reject) {
@@ -285,9 +318,11 @@ el('cu-upload').onclick = async function () {
   btn.disabled = true;
   btn.textContent = '上传中 0%';
   try {
-    await uploadWithProgress(API + '/media/custom/upload', fd, function (pct) { btn.textContent = '上传中 ' + pct + '%'; });
+    var res = await uploadWithProgress(API + '/media/custom/upload', fd, function (pct) { btn.textContent = '上传中 ' + pct + '%'; });
     el('cu-name').value = ''; el('cu-file').value = '';
-    loadMedia();
+    toast('已上传，正在转码（几秒）…');
+    if (res && res.job) waitJob(res.job);
+    else loadMedia();
   } catch (e) {
     alert('上传失败：' + e.message);
   } finally {
