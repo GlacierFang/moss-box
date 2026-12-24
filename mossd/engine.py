@@ -1,4 +1,4 @@
-"""播放引擎：选片 → 帧定位（loop/pingpong/crossfade）→ 灯珠混色/阻尼/作息 → 19B 头 + JPEG。"""
+"""播放引擎：选片 → 帧定位（直接循环）→ 灯珠混色/阻尼/作息 → 19B 头 + JPEG。"""
 import asyncio
 import logging
 import time
