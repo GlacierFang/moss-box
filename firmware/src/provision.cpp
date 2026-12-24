@@ -88,7 +88,7 @@ button{width:100%;margin-top:16px;padding:11px;border:0;border-radius:8px;backgr
 .ap{display:block;text-align:left;width:100%;margin:4px 0;padding:8px;border-radius:6px;border:1px solid #2A3038;background:#12161a;color:#E8ECEF;font-size:13px}
 .tip{font-size:12px;color:#8A94A0;line-height:1.6;margin-top:10px}</style></head><body><div class="card">
 <h1>moss-box 配网</h1>
-<div class="tip">选一个 2.4G Wi-Fi，填密码和运行服务端那台电脑的地址，保存后设备自动重启连接。</div>
+<div class="tip"><b>首次开机：</b><br>1) 手机连上设备热点 <b>moss-box-setup-XXXX</b>（无密码；若要求输入则填 mossbox）<br>2) 浏览器打开 <b>http://192.168.4.1</b>（本页；此时手机没有外网是正常的）<br>3) 选一个 2.4G Wi-Fi，填密码<br>4) 「服务器地址」填运行后台那台电脑的 <b>IP:端口</b>（默认已预填，不要改端口）<br>5) 点「保存并重启」→ 设备重启并自动连上后台<br><br><b>退出设置：</b>断开手机热点，或在设备上短按一下按键。<br>要改屏幕方向 / 灯珠色序 / 亮度，点下方「显示与灯珠设置」。</div>
 <form method="POST" action="/save">
 <label>附近的 Wi-Fi <a href="/scan" style="color:#6B9E78;float:right;font-size:12px">重试扫描</a></label>
 <div id="aps" class="tip">扫描中…</div>

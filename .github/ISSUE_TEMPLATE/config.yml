@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 部署与使用问题
+    url: https://github.com/GlacierFang/moss-box/discussions
+    about: 使用方法、配网、上机校准等问题更适合在讨论区提出
