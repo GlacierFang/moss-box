@@ -37,6 +37,7 @@ class Engine:
         self.ready = {}       # ws -> 是否可以再发一帧（设备 ack 放行）
         self.sent_at = {}     # ws -> 上次发送时间
         self.dropped = 0      # 因设备未 ack 而丢弃的帧数
+        self.device_state = {}  # ws -> {"fw": str|None, "acks": int, "frames": int, "last_ack": ts}
 
     # ---------- 选片 ----------
     def _pick_slot(self, category, period):
@@ -206,6 +207,22 @@ class Engine:
         self.save_cfg()
         return rt
 
+    def device_list(self):
+        """每台设备的状态：固件版本、是否响应 ack（老固件没有 ack → 会静默降速）。"""
+        out = []
+        now = time.time()
+        for ws in list(self.devices):
+            st = self.device_state.get(ws) or {}
+            acks = st.get("acks", 0)
+            last_ack = st.get("last_ack", 0)
+            out.append({
+                "fw": st.get("fw"),
+                "acks": acks,
+                "frames": st.get("frames", 0),
+                "ack_ok": bool(acks) and (now - last_ack) < 10.0,
+            })
+        return out
+
     def _slot_cn(self, key):
         """sunny_day → 晴·昼（只读展示用）。"""
         if not key or "_" not in key:
@@ -245,6 +262,7 @@ class Engine:
             "last_tick": self.last_tick,
             "fps": self.out_fps(),
             "dropped": self.dropped,
+            "device_list": self.device_list(),
             "has_frame": self.last_jpeg is not None,
             "frame_bytes": len(self.last_jpeg or b""),
         }
@@ -261,6 +279,10 @@ class Engine:
         while True:
             try:
                 fps = self.out_fps()
+                if not self.devices:
+                    # 没有设备就别每帧读盘算灯了，省 CPU
+                    await asyncio.sleep(0.2)
+                    continue
                 header, jpeg = self.tick()
                 if jpeg is not None and self.devices:
                     msg = header + jpeg
@@ -270,7 +292,8 @@ class Engine:
                         # 设备端画完一帧才 ack；未 ack 说明设备还在忙 → 本帧直接丢掉，
                         # 下次只发最新帧（丢旧帧、不堆积、不撕裂）
                         if not self.ready.get(ws, True):
-                            if now - self.sent_at.get(ws, 0.0) > 1.5:
+                            # 设备还没 ack：中间帧直接丢；看门狗 3s（> 设备最坏一帧耗时）
+                            if now - self.sent_at.get(ws, 0.0) > 3.0:
                                 self.ready[ws] = True
                             else:
                                 self.dropped += 1
@@ -279,12 +302,15 @@ class Engine:
                             await ws.send_bytes(msg)
                             self.ready[ws] = False
                             self.sent_at[ws] = now
+                            st = self.device_state.setdefault(ws, {})
+                            st["frames"] = st.get("frames", 0) + 1
                         except Exception:
                             dead.append(ws)
                     for ws in dead:
                         self.devices.discard(ws)
                         self.ready.pop(ws, None)
                         self.sent_at.pop(ws, None)
+                        self.device_state.pop(ws, None)
                 await asyncio.sleep(1.0 / fps)
             except asyncio.CancelledError:
                 raise

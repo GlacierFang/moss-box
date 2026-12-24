@@ -28,6 +28,13 @@ function rgb(c) { return 'rgb(' + c.map(Math.round).join(',') + ')'; }
 function renderStatus() {
   var st = S.st; if (!st) return;
   el('devtext').textContent = st.devices > 0 ? ('设备在线 ×' + st.devices) : '设备离线';
+  var dl = st.device_list || [];
+  if (dl.length) {
+    var d0 = dl[0];
+    var fwTxt = d0.fw ? ('固件 ' + d0.fw) : '固件未上报';
+    var ackTxt = d0.ack_ok ? 'ack 正常' : '未响应 ack（固件可能过旧，请重烧最新固件）';
+    el('devtext').textContent = '设备在线 ×' + st.devices + ' · ' + fwTxt + ' · ' + ackTxt;
+  }
   el('devdot').className = 'dot ' + (st.devices > 0 ? 'on' : 'off');
   var w = st.weather || {};
   el('statusbar').innerHTML =

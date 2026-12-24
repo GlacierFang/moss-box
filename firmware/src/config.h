@@ -1,7 +1,7 @@
 #pragma once
 
 // ==================== 固件版本 ====================
-#define FW_VERSION "0.1.1"
+#define FW_VERSION "0.1.2"
 
 // ==================== 引脚（ESP32-C3 SuperMini，Type-C 朝上） ====================
 #define PIN_SCL 4    // 屏 SPI 时钟
@@ -31,7 +31,7 @@
 
 // ==================== 配网 ====================
 #define PROV_AP_PREFIX        "moss-box-setup-"
-#define PROV_DEFAULT_HOST     "192.168.1.100"
+#define PROV_DEFAULT_HOST     "192.168.31.193"
 #define PROV_DEFAULT_PORT     DEFAULT_WS_PORT
 #define STA_CONNECT_TIMEOUT_MS 9000
 #define STA_RETRY_COUNT        30

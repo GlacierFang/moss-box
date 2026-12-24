@@ -230,7 +230,9 @@ def make_routes(engine: Engine):
             return _json_err("非法 id")
         p = media.media_dir(mid) / "thumb.jpg"
         if not p.exists():
-            return Response(status_code=404)
+            # 素材已删/转码未完成 → 返回灰色占位图，别给前端 404 报错
+            return Response(media.placeholder_thumb(), media_type="image/jpeg",
+                            headers={"Cache-Control": "no-store", "X-Moss-Placeholder": "1"})
         return FileResponse(str(p), media_type="image/jpeg",
                             headers={"Cache-Control": "no-store"})
 
@@ -268,6 +270,7 @@ def create_app(engine: Engine):
         await ws.accept()
         engine.devices.add(ws)
         engine.ready[ws] = True
+        engine.device_state[ws] = {"fw": None, "acks": 0, "frames": 0, "last_ack": 0}
         log.info("device connected: %s (total %d)", ws.client, len(engine.devices))
         try:
             while True:
@@ -276,8 +279,16 @@ def create_app(engine: Engine):
                     msg = json.loads(raw)
                 except Exception:
                     continue
+                if msg.get("event") == "hello":
+                    st = engine.device_state.setdefault(ws, {})
+                    st["fw"] = str(msg.get("fw") or "?")
+                    log.info("device hello: fw=%s", st["fw"])
+                    continue
                 if msg.get("event") == "ack":
                     engine.ready[ws] = True
+                    st = engine.device_state.setdefault(ws, {})
+                    st["acks"] = st.get("acks", 0) + 1
+                    st["last_ack"] = time.time()
                     continue
                 if msg.get("event") == "button":
                     action = msg.get("action")
@@ -292,6 +303,7 @@ def create_app(engine: Engine):
             engine.devices.discard(ws)
             engine.ready.pop(ws, None)
             engine.sent_at.pop(ws, None)
+            engine.device_state.pop(ws, None)
             log.info("device disconnected (total %d)", len(engine.devices))
 
     routes.append(WebSocketRoute("/device", device_ws))

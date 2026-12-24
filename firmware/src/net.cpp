@@ -24,6 +24,11 @@ static void ensureHandlers() {
     if (!msg.isBinary()) return;
     const std::string &raw = msg.rawData();
     if (raw.size() < PROTO_HEADER_LEN || raw.size() > FRAME_MAX_BYTES) return;
+    // 上一帧还没画完（等 ack）时，丢掉新帧：避免覆盖正在解码的帧导致撕裂
+    if (s_rxLen > 0) {
+      Serial.println("[net] drop frame (busy)");
+      return;
+    }
     memcpy(s_rx, raw.data(), raw.size());
     s_rxLen = raw.size();
   });
@@ -71,6 +76,10 @@ void netMaintain() {
     s_connected = true;
     s_backoffMs = WS_RETRY_MIN_MS;
     Serial.printf("[net] ws connected %s:%u/device\n", s_host.c_str(), s_port);
+    // 握手：告诉服务端固件版本（老固件没有 ack，服务端会据此提示）
+    char hello[64];
+    snprintf(hello, sizeof(hello), "{\"event\":\"hello\",\"fw\":\"%s\"}", FW_VERSION);
+    s_ws.send(hello);
   } else {
     s_backoffMs = s_backoffMs * 2;
     if (s_backoffMs > WS_RETRY_MAX_MS) s_backoffMs = WS_RETRY_MAX_MS;

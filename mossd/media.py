@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
+import io
 
 from PIL import Image
 
@@ -100,6 +101,24 @@ def transcode(src, media_id, fps=CONTENT_FPS, q=DEFAULT_QFACTOR, reset=True):
             "created_at": time.time()}
     (out / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     return meta
+
+
+_PLACEHOLDER_THUMB = None
+
+
+def placeholder_thumb():
+    # 素材缺失时的灰色占位缩略图（避免前端 404 噪声）
+    global _PLACEHOLDER_THUMB
+    if _PLACEHOLDER_THUMB is None:
+        from PIL import ImageDraw
+        img = Image.new("RGB", (160, 120), (24, 28, 32))
+        d = ImageDraw.Draw(img)
+        d.rectangle([0, 0, 159, 119], outline=(60, 66, 72))
+        d.text((52, 55), "no preview", fill=(120, 128, 136))
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=80)
+        _PLACEHOLDER_THUMB = buf.getvalue()
+    return _PLACEHOLDER_THUMB
 
 
 def load_lights(media_id):
