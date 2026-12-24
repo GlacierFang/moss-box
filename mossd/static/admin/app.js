@@ -104,23 +104,63 @@ async function loadMedia() {
   renderMedia();
 }
 
-function renderLamps() {
-  if (!S.cfg) return;
-  var lp = S.cfg.lamps;
+var roleState = null;
+
+// 把卡片上当前控件的值收回本地状态（切换角色会重绘卡片，先保住未保存的输入）
+function collectLampInputs() {
+  if (!roleState) return;
+  for (var i = 0; i < 6; i++) {
+    var t = el('lampcfg').querySelector('[data-ltype="' + i + '"]');
+    if (!t) continue;
+    var cur = roleState[i] || {type: 'off'};
+    cur.type = t.value;
+    var zs = el('lampcfg').querySelector('[data-lzone="' + i + '"]');
+    if (zs) cur.zone = zs.value;
+    var cl = el('lampcfg').querySelector('[data-lcolor="' + i + '"]');
+    if (cl) cur.color = fromHex(cl.value);
+    roleState[i] = cur;
+  }
+}
+
+// 每个灯珠卡片只显示当前角色真正用得上的控件：
+// 画面吸色 → 吸色区下拉；固定色 → 色块；白光主灯 / 关闭 → 不显示二级控件
+function renderLampCards() {
   var html = '';
   for (var i = 0; i < 6; i++) {
-    var r = (lp.roles || [])[i] || {type: 'off'};
+    var r = roleState[i] || {type: 'off'};
     html += '<div class="lcard"><h4>灯珠 ' + i + '</h4>';
     html += '<select data-ltype="' + i + '">' + ['ambient','white','fixed','off'].map(function (t) {
       var nm = {ambient:'画面吸色', white:'白光主灯', fixed:'固定色', off:'关闭'}[t];
       return '<option value="' + t + '"' + (r.type === t ? ' selected' : '') + '>' + nm + '</option>';
     }).join('') + '</select>';
-    html += '<div class="row"><select data-lzone="' + i + '">' + ZONES.map(function (z) {
-      return '<option value="' + z[0] + '"' + (r.zone === z[0] ? ' selected' : '') + '>吸色区：' + z[1] + '</option>';
-    }).join('') + '</select><input type="color" data-lcolor="' + i + '" value="' + toHex(r.color || [127,127,127]) + '"></div>';
+    if (r.type === 'ambient') {
+      html += '<div class="row"><select data-lzone="' + i + '">' + ZONES.map(function (z) {
+        return '<option value="' + z[0] + '"' + (r.zone === z[0] ? ' selected' : '') + '>吸色区：' + z[1] + '</option>';
+      }).join('') + '</select></div>';
+    } else if (r.type === 'fixed') {
+      html += '<div class="row"><input type="color" data-lcolor="' + i + '" value="' + toHex(r.color || [127,127,127]) + '"></div>';
+    }
     html += '</div>';
   }
   el('lampcfg').innerHTML = html;
+  el('lampcfg').querySelectorAll('[data-ltype]').forEach(function (sel) {
+    sel.onchange = function () {
+      collectLampInputs();
+      var i = Number(sel.dataset.ltype);
+      var cur = roleState[i] || {type: 'off'};
+      cur.type = sel.value;
+      if (cur.type === 'fixed' && !cur.color) cur.color = [127, 127, 127];
+      roleState[i] = cur;
+      renderLampCards();
+    };
+  });
+}
+
+function renderLamps() {
+  if (!S.cfg) return;
+  var lp = S.cfg.lamps;
+  roleState = JSON.parse(JSON.stringify(lp.roles || []));
+  renderLampCards();
   el('lp-damp').value = lp.damping; el('lp-sat').value = lp.saturation; el('lp-bmax').value = lp.brightness_max;
   updateLampOuts();
   S.cfg.lamps.white = S.cfg.lamps.white || {};
@@ -146,12 +186,13 @@ function toHex(c) { return '#' + c.map(function (v) { return ('0' + Math.round(v
 function fromHex(h) { return [1,3,5].map(function (i) { return parseInt(h.slice(i, i + 2), 16); }); }
 
 el('lp-save').onclick = async function () {
+  collectLampInputs();
   var roles = [];
   for (var i = 0; i < 6; i++) {
-    var t = el('tab-lamps').querySelector('[data-ltype="' + i + '"]').value;
-    var r = {type: t};
-    if (t === 'ambient') r.zone = el('tab-lamps').querySelector('[data-lzone="' + i + '"]').value;
-    if (t === 'fixed') r.color = fromHex(el('tab-lamps').querySelector('[data-lcolor="' + i + '"]').value);
+    var cur = roleState[i] || {type: 'off'};
+    var r = {type: cur.type};
+    if (cur.type === 'ambient') r.zone = cur.zone || 'strip' + i;
+    if (cur.type === 'fixed') r.color = cur.color || [127, 127, 127];
     roles.push(r);
   }
   var payload = {lamps: {roles: roles, damping: Number(el('lp-damp').value), saturation: Number(el('lp-sat').value), brightness_max: Number(el('lp-bmax').value), white_color: fromHex(el('w-color').value)}};
