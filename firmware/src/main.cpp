@@ -15,11 +15,17 @@ static volatile bool s_provMode = false;
 static DevSettings s_settings;
 
 static void wdtInit() {
-  // 显式配置 TWDT：15s 超时 + 订阅 loop 任务（Wi-Fi 阻塞期间主循环里会喂狗）；
-  // idle 任务仍由 IDF 默认订阅。两者在正常路径上都不该超时。
-  if (esp_task_wdt_init(15000, true, true) == ESP_OK) {
-    esp_task_wdt_add(NULL);
+  // 显式配置 TWDT：15s 超时 + 订阅 loop 任务（Wi-Fi 阻塞期间主循环里会喂狗）。
+  // idle_core_mask = 0 → 不监控 idle 任务，避免网络等待时被误复位。
+  esp_task_wdt_config_t cfg = {
+    .timeout_ms = 15000,
+    .idle_core_mask = 0,
+    .trigger_panic = true,
+  };
+  if (esp_task_wdt_init(&cfg) != ESP_OK) {
+    // 已被 Arduino core 初始化过：保持 core 的配置，只确保 loop 任务在监控里
   }
+  esp_task_wdt_add(NULL);
 }
 static inline void wdtFeed() {
   esp_task_wdt_reset();
