@@ -37,7 +37,7 @@ jobs:
           key: pio-pkg-${{ hashFiles('firmware/platformio.ini') }}-py3.11
 
       - name: 装 PlatformIO
-        run: pip install platformio
+        run: pip install platformio==6.1.18   # 与 firmware-build.yml 同版本，保证产物一致
 
       - name: 编译固件
         working-directory: firmware
