@@ -50,3 +50,12 @@ input[type=color]{padding:0;width:40px;height:28px}
 #statusbar{font-size:13px;line-height:1.8}
 .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#1b2229;border:1px solid var(--accent);color:var(--fg);padding:10px 16px;border-radius:8px;font-size:13px;z-index:99;box-shadow:0 6px 20px rgba(0,0,0,.45)}
 .toast.hidden{display:none}
+.guide summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--accent);outline:none}
+.guide summary:hover{color:#8fd0a6}
+.guidebody{margin-top:12px;font-size:13px;line-height:1.85;color:var(--fg)}
+.guidebody h4{margin:16px 0 6px;font-size:14px;color:var(--accent)}
+.guidebody h4:first-child{margin-top:4px}
+.guidebody ol,.guidebody ul{margin:4px 0 4px 20px;padding:0}
+.guidebody li{margin:3px 0}
+.guidebody b{color:#eaf3ee}
+
