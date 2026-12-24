@@ -28,6 +28,14 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: 缓存 PlatformIO 包
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: pio-pkg-${{ hashFiles('firmware/platformio.ini') }}-py3.11
+
       - name: 装 PlatformIO
         run: pip install platformio
 
