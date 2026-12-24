@@ -281,8 +281,9 @@ class Engine:
             try:
                 fps = self.out_fps()
                 if not self.devices:
-                    # 没有设备就别每帧读盘算灯了，省 CPU
-                    await asyncio.sleep(0.2)
+                    # 没有设备：不推流，但低频刷新一下“当前画面”（后台预览要用），省 CPU
+                    self.tick()
+                    await asyncio.sleep(0.5)
                     continue
                 header, jpeg = self.tick()
                 if jpeg is not None and self.devices:

@@ -243,7 +243,9 @@ def make_routes(engine: Engine):
 
     async def api_preview_jpg(_request):
         if not engine.last_jpeg:
-            return Response(status_code=404)
+            # 还没拿到首帧 → 给占位图，别让前端控制台刷 404
+            return Response(media.placeholder_thumb(), media_type="image/jpeg",
+                            headers={"Cache-Control": "no-store", "X-Moss-Placeholder": "1"})
         return Response(engine.last_jpeg, media_type="image/jpeg",
                         headers={"Cache-Control": "no-store"})
 
