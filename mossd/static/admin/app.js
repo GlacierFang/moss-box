@@ -248,15 +248,52 @@ el('m-fps-save').onclick = async function () {
   S.cfg = res.config;
   flash('已保存');
 };
+// 上传走 XHR：能显示进度，且失败时给出可读提示（隧道抖动会回 502 非 JSON）
+function uploadWithProgress(url, fd, onProgress) {
+  return new Promise(function (resolve, reject) {
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.upload.onprogress = function (e) {
+      if (e.lengthComputable && onProgress) onProgress(Math.round(e.loaded / e.total * 100));
+    };
+    xhr.onload = function () {
+      var j = null;
+      try { j = JSON.parse(xhr.responseText); } catch (e) { j = null; }
+      if (xhr.status >= 200 && xhr.status < 300 && j && j.ok) { resolve(j); return; }
+      var msg = (j && j.error) ? j.error : ('HTTP ' + xhr.status);
+      if (xhr.status === 502 || xhr.status === 504 || xhr.status === 0) {
+        msg += '（公网隧道 ruohan.site 不稳定或超时；请重试，或改用局域网直连 http://192.168.31.193:18861/admin/ ）';
+      }
+      reject(new Error(msg));
+    };
+    xhr.onerror = function () {
+      reject(new Error('网络中断（多半是公网隧道抖动）；请重试，或改用局域网直连 http://192.168.31.193:18861/admin/'));
+    };
+    xhr.ontimeout = function () { reject(new Error('上传超时')); };
+    xhr.send(fd);
+  });
+}
+
 el('cu-upload').onclick = async function () {
-  if (!el('cu-file').files[0]) { alert('请选择 MP4'); return; }
+  var f = el('cu-file').files[0];
+  if (!f) { alert('请选择 MP4'); return; }
+  if (f.size > 60 * 1024 * 1024) { alert('文件超过 60MB，请先压缩再上传（隧道限速 10Mbps）'); return; }
+  var btn = el('cu-upload');
   var fd = new FormData();
-  fd.append('file', el('cu-file').files[0]);
+  fd.append('file', f);
   fd.append('name', el('cu-name').value);
-  var r = await fetch(API + '/media/custom/upload', {method: 'POST', body: fd});
-  var j = await r.json(); if (!j.ok) { alert(j.error || '上传失败'); return; }
-  el('cu-name').value = ''; el('cu-file').value = '';
-  loadMedia();
+  btn.disabled = true;
+  btn.textContent = '上传中 0%';
+  try {
+    await uploadWithProgress(API + '/media/custom/upload', fd, function (pct) { btn.textContent = '上传中 ' + pct + '%'; });
+    el('cu-name').value = ''; el('cu-file').value = '';
+    loadMedia();
+  } catch (e) {
+    alert('上传失败：' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '上传';
+  }
 };
 
 async function loadAll() {
