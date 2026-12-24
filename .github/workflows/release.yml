@@ -43,13 +43,9 @@ jobs:
           set -e
           BIN=firmware/.pio/build/esp32-c3-devkitm-1/firmware.bin
           test -f "$BIN"
-          NOTES=$(mktemp)
-          if git rev-parse "$TAG" >/dev/null 2>&1; then
-            git tag "$TAG" 2>/dev/null || true
-          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$BIN" --clobber
           else
-            gh release create "$TAG" "$BIN" --title "$TAG" --generate-notes --notes-file "$NOTES" || \
-            gh release create "$TAG" "$BIN" --title "$TAG" --notes "见 CHANGELOG.md"
+            gh release create "$TAG" "$BIN" --title "$TAG" --generate-notes || \
+            gh release create "$TAG" "$BIN" --title "$TAG" --notes "详见 CHANGELOG.md"
           fi
