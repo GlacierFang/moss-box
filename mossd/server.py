@@ -2,6 +2,7 @@
 import json
 import logging
 import shutil
+import socket
 import time
 import uuid
 from pathlib import Path
@@ -40,6 +41,25 @@ def make_routes(engine: Engine):
         p = ADMIN_DIR / "index.html"
         return HTMLResponse(p.read_text(encoding="utf-8"),
                             headers={"Cache-Control": "no-store"})
+
+    def _lan_ip():
+        # UDP connect 不会真发包，只为让内核选一次路由、拿到本机出口 IP
+        sk = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sk.connect(("192.0.2.1", 80))
+            return sk.getsockname()[0]
+        except OSError:
+            try:
+                return socket.gethostbyname(socket.gethostname())
+            except OSError:
+                return None
+        finally:
+            sk.close()
+
+    async def api_netinfo(_request):
+        # 给手机端做入口自动切换用：告诉它服务端的局域网地址（IP 是 DHCP，会变）
+        return JSONResponse({"ok": True, "lan_ip": _lan_ip(), "port": 18861,
+                             "public_base": "https://ruohan.site/moss-box"})
 
     async def api_state(_request):
         st = engine.status()
@@ -255,6 +275,7 @@ def make_routes(engine: Engine):
         Route("/admin/", admin_index),
         Mount("/admin/static", StaticFiles(directory=str(ADMIN_DIR)), name="admin-static"),
         Route("/admin/api/state", api_state),
+        Route("/admin/api/netinfo", api_netinfo),
         Route("/admin/api/config", api_config_get, methods=["GET"]),
         Route("/admin/api/config", api_config_put, methods=["PUT"]),
         Route("/admin/api/runtime", api_runtime, methods=["POST"]),
