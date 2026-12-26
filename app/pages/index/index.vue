@@ -124,7 +124,7 @@
           <input class="num" type="digit" :value="night.ambient_scale" @blur="onNightNum('ambient_scale', $event)"/>
         </view>
       </view>
-      <view class="row sw">
+      <view class="row swrow">
         <text class="sw-t">深夜自动息屏</text>
         <switch :checked="night.screen_off" color="#6B9E78" @change="onNightScreenOff"/>
       </view>
@@ -209,7 +209,8 @@ export default {
         [40, 140, 255], [40, 200, 220], [60, 220, 120], [120, 255, 60],
         [230, 230, 120], [120, 200, 255], [200, 120, 80], [40, 40, 40]
       ],
-      timer: null
+      timer: null,
+      rev: null
     }
   },
   onLoad() {
@@ -278,6 +279,7 @@ export default {
         }
         const loc = cfg.location || {}
         this.loc = { name: loc.name || '', lat: loc.lat || 0, lon: loc.lon || 0 }
+        if (r && r.rev != null) this.rev = r.rev
         this.err = ''
       }).catch(() => {
         this.err = '连不上景盒，检查网络或入口地址'
@@ -287,6 +289,13 @@ export default {
       api.call('/api/state').then((s) => {
         this.online = !!(s && s.devices)
         this.muted = !!(s && s.muted)
+        if (s && s.cfg_rev != null) {
+          if (this.rev === null) this.rev = s.cfg_rev
+          else if (s.cfg_rev !== this.rev && !this.colorOpen) {
+            this.rev = s.cfg_rev
+            this.loadConfig()
+          }
+        }
         this.err = ''
       }).catch(() => {
         this.online = false
@@ -525,7 +534,7 @@ export default {
 .geo-i { padding: 14rpx 12rpx; border: 1px solid #2A3038; border-radius: 10rpx; margin-top: 8rpx; font-size: 14px; background: #101418; }
 .geo-sub { font-size: 11px; color: #6b7480; margin-left: 10rpx; }
 .hint { font-size: 12px; color: #6b7480; margin-top: 10rpx; }
-.sw { align-items: center; justify-content: space-between; }
+.swrow { align-items: center; justify-content: space-between; }
 .sw-t { font-size: 14px; }
 .mask { position: fixed; left: 0; right: 0; top: 0; bottom: 0; background: rgba(0,0,0,0.55); z-index: 99; display: flex; align-items: flex-end; }
 .sheet { background: #181C20; border: 1px solid #2A3038; border-radius: 18px 18px 0 0; padding: 20px 18px calc(20px + env(safe-area-inset-bottom)); width: 100%; box-sizing: border-box; }

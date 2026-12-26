@@ -84,6 +84,11 @@ def load_config():
 
 
 def save_config(cfg):
+    # 每次落盘 rev+1：后台页与 App 靠它判断配置被另一端改过，及时重读
+    try:
+        cfg["rev"] = int(cfg.get("rev") or 0) + 1
+    except (TypeError, ValueError):
+        cfg["rev"] = 1
     atomic_write_json(CONFIG_PATH, cfg)
 
 

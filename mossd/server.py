@@ -63,12 +63,13 @@ def make_routes(engine: Engine):
 
     async def api_state(_request):
         st = engine.status()
+        st["cfg_rev"] = engine.cfg.get("rev", 0)
         st["ok"] = True
         st["jobs"] = jobs.snapshot()
         return JSONResponse(st)
 
     async def api_config_get(_request):
-        return JSONResponse({"ok": True, "config": engine.cfg})
+        return JSONResponse({"ok": True, "config": engine.cfg, "rev": engine.cfg.get("rev", 0)})
 
     async def api_config_put(request):
         body = await request.json()
@@ -135,7 +136,7 @@ def make_routes(engine: Engine):
                 except (TypeError, ValueError):
                     return _json_err("media.fps 必须是 1-30 的整数")
         engine.save_cfg()
-        return JSONResponse({"ok": True, "config": engine.cfg})
+        return JSONResponse({"ok": True, "config": engine.cfg, "rev": engine.cfg.get("rev", 0)})
 
     async def api_geocode(request):
         body = await request.json()

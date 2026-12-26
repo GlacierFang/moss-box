@@ -60,9 +60,35 @@ function renderStatus() {
 }
 var mediaPolling = false;
 
+var syncRev = null, syncBusy = false, syncPending = false;
+function isEditing() {
+  var a = document.activeElement;
+  if (!a) return false;
+  var tag = (a.tagName || '').toUpperCase();
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
+// 另一端（手机 App）改了配置 → 这里自动重读，保证两边显示一致
+function syncIfChanged() {
+  if (S.st && S.st.cfg_rev != null) {
+    if (syncRev === null) syncRev = S.st.cfg_rev;
+    else if (S.st.cfg_rev !== syncRev) syncPending = true;
+  }
+  if (!syncPending || syncBusy) return;
+  if (isEditing()) return;  // 用户正在输入，别打断
+  syncPending = false;
+  syncBusy = true;
+  jget(API + '/config').then(function (c) {
+    S.cfg = c.config;
+    syncRev = (c.rev != null ? c.rev : (S.st && S.st.cfg_rev));
+    renderLamps();
+    if (S.media) renderMedia();
+  }).catch(function () {}).then(function () { syncBusy = false; });
+}
+
 async function refresh() {
   try {
     S.st = await jget(API + '/state');
+    syncIfChanged();
     renderStatus();
   } catch (e) {}
 }
@@ -344,9 +370,12 @@ el('cu-upload').onclick = async function () {
 
 async function loadAll() {
   try {
-    S.cfg = (await jget(API + '/config')).config;
+    var cfgRes = await jget(API + '/config');
+    S.cfg = cfgRes.config;
+    if (cfgRes.rev != null) syncRev = cfgRes.rev;
     S.media = await jget(API + '/media');
     S.st = await jget(API + '/state');
+    if (S.st && S.st.cfg_rev != null) syncRev = S.st.cfg_rev;
     renderStatus(); renderMedia(); renderLamps();
   } catch (e) { console.error(e); }
 }
