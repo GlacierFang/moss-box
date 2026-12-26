@@ -164,6 +164,7 @@ moss-box/
 │   │   ├── net.*          # WebSocket 收发、忙时丢帧、握手
 │   │   └── main.cpp       # 上电流程、看门狗、主循环
 │   └── platformio.ini
+├── app/                   # 手机控制端「景盒」（uni-app / Vue2，HBuilderX 云打包出 Android apk）
 ├── tools/                 # import_assets.py / mock_device.py / retranscode.py
 ├── tests/                 # 纯函数单测：python3 tests/test_core.py
 ├── assets/                # 天气 24 槽 + 自定义主题 MP4（成品素材不入库）

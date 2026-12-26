@@ -11,3 +11,5 @@ assets/custom/*.mp4
 # 固件构建产物
 firmware/build/
 firmware/.pio/
+# App 打包产物
+app/unpackage/
