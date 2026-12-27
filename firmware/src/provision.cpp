@@ -266,26 +266,14 @@ bool provStart(const char *apSsid) {
 void provLoop() {
   uint32_t lastReport = 0;
   int lastClients = -1;
-  uint32_t lastStaTry = 0;
   while (!s_exitReq) {
     s_dns.processNextRequest();
     s_http.handleClient();
     buttonPoll();
     esp_task_wdt_reset();
-    // 配网模式不是死胡同：AP+STA 共存，每 20 秒后台再试着连一次保存的 Wi-Fi；
-    // 连上就退出配网（否则一次失败后这里会永远离线）
-    if (millis() - lastStaTry > 20000) {
-      lastStaTry = millis();
-      ProvCreds c;
-      if (provLoad(&c) && c.ssid[0] && WiFi.status() != WL_CONNECTED) {
-        WiFi.begin(c.ssid, c.pass);
-        Serial.println("[prov] bg wifi retry");
-      }
-    }
-    if (WiFi.status() == WL_CONNECTED) {
-      Serial.println("[prov] bg wifi connected -> leave setup");
-      break;
-    }
+    // ★ 这里不能后台重试 STA：STA 卡在 connecting 时会不停换信道扫描，
+    //   SoftAP 信标被打断 → 手机搜不到配网热点（0.1.14 踩过，已撤）。
+    //   配网期间只当 AP；退出配网/重启后再连 Wi-Fi。
     // 每 5 秒报一次：热点是否还活着、有没有设备连上；变化时把 clients 数画到屏上
     if (millis() - lastReport > 5000) {
       lastReport = millis();
