@@ -69,7 +69,9 @@ class LGFX : public lgfx::LGFX_Device {
     pc.invert = (s.invert != 0);
     _panel_instance.config(pc);
     setRotation(s.rot);
-    invertDisplay(s.invert != 0);
+    // ★ LovyanGFX 的 Panel_LCD::setInvert 发的是 (invert ^ _cfg.invert)；cfg.invert 已设成目标值，
+    //   这里必须传 false，否则 1^1=0 → 发 INVOFF 白忙一场
+    invertDisplay(false);
   }
 };
 
@@ -119,6 +121,9 @@ void displayShowStatus(const char *title, const char *l1, const char *l2, const 
 void displayApplyRuntime(const DevSettings &s) {
   tft.applyRuntime(s);
 }
+
+int displayWidth() { return tft.width(); }
+int displayHeight() { return tft.height(); }
 
 void displayShowBoot(const DevSettings &s) {
   char p1[48], p2[64], p3[48];

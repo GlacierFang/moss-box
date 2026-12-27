@@ -160,6 +160,10 @@ static void onCfgText(const char *js) {
   settingsSave(&s);
   displayApplyRuntime(s);
   ledsApplyConfig(s.ledGrb != 0, s.ledBrightness);
+  Serial.printf("[cfg] applied rot=%d inv=%d rgb=%d led=%s brt=%d w=%d h=%d\n",
+                (int)s.rot, (int)s.invert, (int)s.rgbOrder,
+                s.ledGrb ? "GRB" : "RGB", (int)s.ledBrightness,
+                displayWidth(), displayHeight());
 }
 
 void setup() {
