@@ -55,12 +55,11 @@ def _zone_colors(img):
         n = n or 1
         return bytes((round(r / n), round(g / n), round(b / n)))
 
-    # 6 颗灯珠横排在画面正上方 → 每条只取「画面顶部」对应位置那一块（上 1/3 行）的平均色，
-    # 不是整列平均（整列会把亮/暗/花平均成灰白色）
     # 物理上灯珠 0 在最右、5 在最左 → strip0 对应画面最右一栏，往左依次 strip1..strip5
+    # 取整列平均（顶部一条在夜景里全是黑天空，取出来近乎黑）
     for i in range(6):
         col = 5 - i
-        out += mean(col * 10, 0, (col + 1) * 10, 15)   # strip0..5（顶部一条，右→左）
+        out += mean(col * 10, 0, (col + 1) * 10, 45)   # strip0..5（整列，右→左）
     out += mean(0, 0, 20, 45)                         # left
     out += mean(20, 0, 40, 45)                        # center
     out += mean(40, 0, 60, 45)                        # right

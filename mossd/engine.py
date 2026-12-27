@@ -23,6 +23,12 @@ def _saturate(c, sat):
     return tuple(max(0, min(255, round(gray + (v - gray) * sat))) for v in (r, g, b))
 
 
+def _lift(c, gamma=0.5):
+    """亮度归一化：按 gamma 提亮暗部（保留色相/饱和度与各栏相对亮度差）——
+    夜景这类暗画面取色不至于接近全黑，同时亮的那栏仍然更亮。"""
+    return tuple(max(0, min(255, round(255 * (max(0, v) / 255) ** gamma))) for v in c)
+
+
 class Engine:
     def __init__(self, cfg, save_cfg):
         self.cfg = cfg
@@ -144,7 +150,7 @@ class Engine:
                 z = role.get("zone") or ZONES[i % 6]
                 zi = ZONES.index(z) if z in ZONES else i
                 raw = tuple(zone_bytes[zi * 3: zi * 3 + 3]) if len(zone_bytes) >= 30 else (0, 0, 0)
-                target = _scale(_saturate(raw, sat), bmax * amb_scale)
+                target = _scale(_lift(_saturate(raw, sat)), bmax * amb_scale)
             else:
                 target = (0, 0, 0)
 
