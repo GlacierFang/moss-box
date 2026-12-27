@@ -10,7 +10,7 @@ async function jpost(u, body, method) {
   return r.json();
 }
 
-var ZONES = [['strip0','横条0'],['strip1','横条1'],['strip2','横条2'],['strip3','横条3'],['strip4','横条4'],['strip5','横条5'],['left','左'],['center','中'],['right','右'],['top','顶部']];
+var ZONES = [['strip0','横条0（最右）'],['strip1','横条1'],['strip2','横条2'],['strip3','横条3'],['strip4','横条4'],['strip5','横条5（最左）'],['left','左'],['center','中'],['right','右'],['top','顶部']];
 var WCN = {sunny:'晴',cloudy:'多云',overcast:'阴/雾',rain:'雨',storm:'雷暴',snow:'雪'};
 var PCN = {dawn:'晨',day:'昼',dusk:'昏',night:'夜'};
 
@@ -45,7 +45,9 @@ function renderStatus() {
     (st.night ? ' · 夜间压暗中' : '') + '<br>' +
     '白光系数 ' + st.white_factor + ' · 背光 ' + st.backlight + ' · 帧 ' + st.frame_bytes + 'B';
   var html = '';
-  (st.lamps || []).forEach(function (c, i) {
+  // 物理上灯珠 0 在最右 → 模拟条按 5,4,3,2,1,0 从左到右画（0 在最右）
+  (st.lamps || []).map(function (c, i) { return { c: c, i: i }; }).reverse().forEach(function (o) {
+    var c = o.c, i = o.i;
     html += '<div class="lamp" style="background:' + rgb(c) + ';box-shadow:0 0 10px ' + rgb(c) + '"><span>' + i + '</span></div>';
   });
   el('simlamps').innerHTML = html;
