@@ -11,7 +11,12 @@ class LGFX : public lgfx::LGFX_Device {
 
  public:
   // ★ 必须把背光实例挂到面板上，否则 Light_PWM::init 永远不会被调用 → 背光脚没被驱动、屏幕全黑
-  LGFX() { setPanel(&_panel_instance); _panel_instance.setLight(&_light_instance); }
+  // ★ 面板要挂两样东西：总线(SPI) 和 背光。少了 setBus → init() 不做任何 SPI 写 → 背光亮但全是黑
+  LGFX() {
+    _panel_instance.setBus(&_bus_instance);
+    _panel_instance.setLight(&_light_instance);
+    setPanel(&_panel_instance);
+  }
 
   // 按运行时设置配置总线/面板/背光（必须在 init() 之前调用）
   void applySettings(const DevSettings &s) {
@@ -62,10 +67,16 @@ static LGFX tft;
 
 void displayInit(const DevSettings &s) {
   tft.applySettings(s);
-  tft.init();
+  bool ok = tft.init();
+  Serial.printf("[disp] init=%d w=%d h=%d\n", ok ? 1 : 0, (int)tft.width(), (int)tft.height());
   tft.setRotation(s.rot);
   tft.setBrightness(0);
   tft.fillScreen(TFT_BLACK);
+  // 开机先画一行版本号：背光一亮就能确认屏和总线是通的
+  tft.setTextDatum(middle_center);
+  tft.setFont(&fonts::Font0);
+  tft.setTextColor(TFT_WHITE, TFT_BLACK);
+  tft.drawString("moss-box " FW_VERSION, tft.width() / 2, tft.height() / 2);
 }
 
 void displayFillBlack() {

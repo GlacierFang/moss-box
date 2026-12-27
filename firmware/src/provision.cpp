@@ -149,6 +149,7 @@ static void handleScan() {
 }
 
 static void handleSave() {
+  Serial.printf("[prov] %s called\n", __func__);
   String ssid = s_http.arg("ssid");
   String pass = s_http.arg("pass");
   String hostRaw = s_http.arg("host");
@@ -217,6 +218,7 @@ static void handleSettings() {
 }
 
 static void handleSettingsSave() {
+  Serial.printf("[prov] %s called\n", __func__);
   DevSettings s;
   settingsLoad(&s);
   s.rot = (uint8_t)constrain(s_http.arg("rot").toInt(), 0, 3);
@@ -232,6 +234,7 @@ static void handleSettingsSave() {
 }
 
 static void handleSettingsReset() {
+  Serial.printf("[prov] %s called\n", __func__);
   DevSettings s;
   settingsResetToDefaults(&s);
   s_http.send(200, "text/html", okPage("已恢复出厂设置，设备正在重启…"));
