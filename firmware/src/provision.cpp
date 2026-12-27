@@ -250,8 +250,6 @@ bool provStart(const char *apSsid) {
   WiFi.disconnect(true);
   delay(120);
   WiFi.mode(WIFI_AP_STA);
-  // 射频区域：ESP32-C3 不设区域时部分情况下 AP 不广播
-  WiFi.setCountry("CN");
   // ESP32-C3 的 SoftAP 只支持信道 1 —— 显式写死，别让默认值碰上别的信道
   bool ok = false;
   for (int i = 0; i < 3 && !ok; i++) {
