@@ -48,34 +48,64 @@ def params_text(params):
                              SIZE_NAMES.get((sf >> 4) & 0xF, (sf >> 4) & 0xF))
 
 
-def app_offset_from_partitions_bin(path):
-    """从**构建产出的 partitions.bin** 里读出第一个 app 类型分区的偏移。
+def parse_partition_entries(blob):
+    """解析 ESP-IDF 分区表二进制，返回条目列表。
 
-    为什么不写死偏移、也不读 csv：
-      本仓用 Arduino 框架默认分区表，偏移由构建产物决定 ——
-      解析产物自己，就不用猜、也不怕换板子/换分区表后偏移变了。
-    分区表条目格式（ESP-IDF）：每条 32 字节
-      type(1) subtype(1) 填充(2) address(4, LE) size(4) label(16) flags(4)
-    —— 注意那两个 uint8 后面有 2 字节对齐填充，所以 address 在偏移 4，不在 2。
-    表头魔数 0xAA50。type==0 即 APP 类型。
+    格式（出自 ESP-IDF components/partition_table/gen_esp32part.py，
+    STRUCT_FORMAT = '<2sBBLL16sL'，每条 32 字节）：
+        0x00 magic AA 50
+        0x02 type（0 = APP）
+        0x03 subtype
+        0x04 offset（4 字节 LE）
+        0x08 size  （4 字节 LE）
+        0x0C name  （16 字节，NUL 补齐）
+        0x1C flags （4 字节 LE）
+
+    ★ 每条**自己带 magic** —— 所以不靠猜偏移去对齐：逐条看 magic，
+    对上才算一条条目。表尾是 0xFF 填充。
+    """
+    entries = []
+    # 表头有无（老版本直接从 0 开始；带 elf 摘要的新版本前面有 120 字节头）
+    # → 起点错位就整体扫不到，所以按 32 对齐扫一遍，不行再逐字节偏移重扫。
+    for shift in range(32):
+        found = []
+        for off in range(shift, len(blob) - 31, 32):
+            if blob[off:off + 2] != b"\xaa\x50":
+                continue
+            etype = blob[off + 2]
+            subtype = blob[off + 3]
+            addr = int.from_bytes(blob[off + 4:off + 8], "little")
+            size = int.from_bytes(blob[off + 8:off + 12], "little")
+            name = blob[off + 12:off + 28].split(b"\x00")[0].decode("utf-8", "replace")
+            found.append((etype, subtype, addr, size, name))
+        if found:
+            return found
+    return []
+
+
+def app_offset_from_partitions_bin(path, flash_size=4 * 1024 * 1024):
+    """从构建产出的 partitions.bin 里读出 app0（第一个 app 分区）的偏移。
+
+    为什么不写死偏移：本仓用 Arduino 框架默认分区表，偏移由构建产物决定 ——
+    解析产物自己，就不用猜、也不怕换板子/换分区表后偏移变了。
     """
     with open(path, "rb") as f:
         blob = f.read()
-    if len(blob) < 34 or blob[0] != 0xAA or blob[1] != 0x50:
+    if len(blob) < 32 or blob[0:2] != b"\xaa\x50":
         raise SystemExit("merge_bin: %s 不是分区表（魔数不对）" % path)
-    # 条目从偏移 2 开始，每条 32 字节，最后一条是 MD5 校验（全 0xFF）
-    for off in range(2, len(blob) - 32, 32):
-        entry = blob[off:off + 32]
-        if entry[0] != 0x00:          # 0 = APP
+    entries = parse_partition_entries(blob)
+    apps = []
+    for etype, subtype, addr, size, name in entries:
+        if etype != 0x00:          # 0 = APP
             continue
-        addr = int.from_bytes(entry[4:8], "little")
-        size = int.from_bytes(entry[8:12], "little")
-        label = entry[12:28].split(b"\x00")[0].decode("utf-8", "replace")
-        if size == 0:
-            continue
-        print("分区表里的 app 分区: %s  偏移 0x%X  大小 0x%X" % (label, addr, size))
-        return addr
-    raise SystemExit("merge_bin: 在 %s 里找不到 app 分区" % path)
+        print("分区表里的 app 分区: %s  偏移 0x%X  大小 0x%X" % (name, addr, size))
+        # 只认「看着像真的」分区：偏移 4K 对齐、装得下、不越界
+        if addr % 0x1000 == 0 and size > 0 and addr + size <= flash_size:
+            apps.append((addr, name))
+    if not apps:
+        raise SystemExit("merge_bin: 在 %s 里找不到可用的 app 分区" % path)
+    apps.sort()
+    return apps[0][0]
 
 
 def main():

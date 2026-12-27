@@ -126,11 +126,20 @@ jobs:
         run: |
           set -e
           B=.pio/build/esp32-c3-devkitm-1
+          # 分区表的十六进制也留一份 —— 分区格式一旦有出入，靠它对照，不用猜
+          od -A x -t x1z -v "$B/partitions.bin" | head -24 > dist/partition-hex.txt
+          set +e
           python3 tools/merge_bin.py \
             --out dist/merged-firmware.bin \
             --bootloader "$B/bootloader.bin" \
             --partitions-bin "$B/partitions.bin" \
-            --app "$B/firmware.bin"
+            --app "$B/firmware.bin" 2>&1 | tee dist/merge.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" != "0" ]; then
+            echo "::error::整包合并失败（详见 dist/merge.log）"
+            exit "$rc"
+          fi
           echo "  merged-firmware.bin  $(wc -c < dist/merged-firmware.bin) 字节（整包，烧录地址 0x0）" >> dist/manifest.txt
           (cd dist && sha256sum merged-firmware.bin flash_args.txt) >> dist/manifest.txt
           cat dist/manifest.txt
@@ -142,11 +151,9 @@ jobs:
           set +e
           mkdir -p dist
           B=.pio/build/esp32-c3-devkitm-1
-          TOOL="$(ls -d "$HOME"/.platformio/packages/toolchain-riscv32-esp/bin/riscv32-esp-elf- 2>/dev/null | head -1)"
-          if [ -z "$TOOL" ]; then
-            TOOL="$(command -v riscv32-esp-elf-nm 2>/dev/null)"
-            TOOL="${TOOL%nm}"
-          fi
+          # 工具链目录名随平台变（toolchain-riscv32-esp / -xtensa-esp32s3 …），
+          # 直接在 packages 下找 *-nm，别写死路径
+          TOOL="$(ls "$HOME"/.platformio/packages/toolchain-*/bin/*-nm 2>/dev/null | head -1)"
           echo "工具链前缀: ${TOOL:-（没找到）}"
           if [ -f "$B/firmware.elf" ] && [ -n "$TOOL" ]; then
             ${TOOL}nm -C -n --defined-only "$B/firmware.elf" > dist/firmware.symbols.txt 2>/dev/null
@@ -271,11 +278,13 @@ jobs:
             TMPIDX=$(mktemp)
             export GIT_INDEX_FILE=$TMPIDX
             if [ -n "$BASE" ]; then git read-tree "$BASE^{tree}"; else git read-tree --empty; fi
-            for f in build.log dist/manifest.txt steps.txt; do
+            for f in build.log dist/manifest.txt steps.txt dist/merge.log dist/partition-hex.txt; do
               [ -f "$f" ] || continue
               case "$f" in
                 build.log) NAME="build-$SHA.log" ;;
                 dist/manifest.txt) NAME="manifest-$SHA.txt" ;;
+                dist/merge.log) NAME="merge-$SHA.log" ;;
+                dist/partition-hex.txt) NAME="partition-hex-$SHA.txt" ;;
                 *) NAME="steps-$SHA.txt" ;;
               esac
               BLOB=$(git hash-object -w "$f")
