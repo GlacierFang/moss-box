@@ -153,7 +153,7 @@ jobs:
           B=.pio/build/esp32-c3-devkitm-1
           # 工具链目录名随平台变（toolchain-riscv32-esp / -xtensa-esp32s3 …），
           # 直接在 packages 下找 *-nm，别写死路径
-          TOOL="$(ls "$HOME"/.platformio/packages/toolchain-*/bin/*-nm 2>/dev/null | head -1)"
+          TOOL="$(ls "$HOME"/.platformio/packages/toolchain-*/bin/*-elf-nm 2>/dev/null | head -1)"
           echo "工具链前缀: ${TOOL:-（没找到）}"
           if [ -f "$B/firmware.elf" ] && [ -n "$TOOL" ]; then
             ${TOOL}nm -C -n --defined-only "$B/firmware.elf" > dist/firmware.symbols.txt 2>/dev/null

@@ -195,7 +195,7 @@ def main():
   SPI Mode: %(mode)s
   SPI Speed: %(speed)s
 
-## 方式 B：分体包（偏移见下表，**别凭习惯填 0x10000**）
+## 方式 B：分体包（偏移见下表 —— 由分区表解析得出，**以本表为准**）
   0x0      bootloader.bin
   0x8000   partitions.bin
   0x%(app)06X   firmware.bin      <- app0 实际位置（从 partitions.bin 解析出来的）
