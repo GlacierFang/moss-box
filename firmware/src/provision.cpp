@@ -124,7 +124,15 @@ static void handleRoot() {
 }
 
 static void handleScan() {
-  int n = WiFi.scanNetworks();
+  // 异步扫描：同步 scanNetworks 会阻塞好几秒 → 超看门狗直接重启（配网时手机连上就崩）
+  int n = WiFi.scanNetworks(true, false);
+  uint32_t t0 = millis();
+  while (n == WIFI_SCAN_RUNNING && millis() - t0 < 8000) {
+    esp_task_wdt_reset();
+    delay(30);
+    n = WiFi.scanComplete();
+  }
+  if (n < 0) n = 0;
   String json = "[";
   bool first = true;
   for (int i = 0; i < n; i++) {

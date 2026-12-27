@@ -23,7 +23,8 @@ static void wdtInit() {
     .trigger_panic = true,
   };
   if (esp_task_wdt_init(&cfg) != ESP_OK) {
-    // 已被 Arduino core 初始化过：保持 core 的配置，只确保 loop 任务在监控里
+    // Arduino core 已经初始化过 TWDT（默认 5s）：改成 15s，别让 WiFi 扫描/配网把 loop 打崩
+    esp_task_wdt_reconfigure(&cfg);
   }
   esp_task_wdt_add(NULL);
 }

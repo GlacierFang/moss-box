@@ -10,7 +10,8 @@ class LGFX : public lgfx::LGFX_Device {
   lgfx::Light_PWM    _light_instance;
 
  public:
-  LGFX() { setPanel(&_panel_instance); }
+  // ★ 必须把背光实例挂到面板上，否则 Light_PWM::init 永远不会被调用 → 背光脚没被驱动、屏幕全黑
+  LGFX() { setPanel(&_panel_instance); _panel_instance.setLight(&_light_instance); }
 
   // 按运行时设置配置总线/面板/背光（必须在 init() 之前调用）
   void applySettings(const DevSettings &s) {
