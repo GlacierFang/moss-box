@@ -55,8 +55,10 @@ def _zone_colors(img):
         n = n or 1
         return bytes((round(r / n), round(g / n), round(b / n)))
 
+    # 6 颗灯珠横排在画面正上方 → 每条只取「画面顶部」对应位置那一块（上 1/3 行）的平均色，
+    # 不是整列平均（整列会把亮/暗/花平均成灰白色）
     for i in range(6):
-        out += mean(i * 10, 0, (i + 1) * 10, 45)      # strip0..5
+        out += mean(i * 10, 0, (i + 1) * 10, 15)      # strip0..5（顶部一条）
     out += mean(0, 0, 20, 45)                         # left
     out += mean(20, 0, 40, 45)                        # center
     out += mean(40, 0, 60, 45)                        # right
@@ -129,8 +131,9 @@ def load_lights(media_id):
 
 
 def frame_bytes(media_id, idx):
-    """读第 idx 帧 JPEG 字节；越界返回 None。"""
-    p = media_dir(media_id) / "frames" / f"frame_{idx:05d}.jpg"
+    """读第 idx 帧 JPEG 字节（idx 0 起）；越界返回 None。"""
+    # ★ ffmpeg 的 frame_%05d 是 1 起：idx 0 ↔ frame_00001.jpg
+    p = media_dir(media_id) / "frames" / f"frame_{idx + 1:05d}.jpg"
     if not p.exists():
         return None
     return p.read_bytes()
