@@ -254,16 +254,19 @@ bool provStart(const char *apSsid) {
   bool ok = false;
   for (int i = 0; i < 3 && !ok; i++) {
     // 开放网络（无密码）、最多 6 个客户端、信道 1
-    ok = WiFi.softAP(apSsid, "", 6, 1);
+    // 签名是 (ssid, passphrase, channel, ssid_hidden, max_connection)
+    // ★ 第 3 个是信道、第 4 个是隐藏 SSID —— 别再写反成 (…, 6, 1) 把热点藏了
+    ok = WiFi.softAP(apSsid, "", 1, 0, 6);
     if (!ok) {
       Serial.printf("[prov] softAP 第 %d 次失败，重试\n", i + 1);
       delay(300);
     }
   }
-  Serial.printf("[prov] softAP ok=%d ssid=%s ip=%s ch=1 mac=%s\n",
+  Serial.printf("[prov] softAP ok=%d ssid=%s ip=%s ch=%d hidden=0 mac=%s\n",
                 ok ? 1 : 0, apSsid,
                 WiFi.softAPIP().toString().c_str(),
-                WiFi.macAddress().c_str());
+                (int)WiFi.channel(),
+                WiFi.softAPmacAddress().c_str());
   s_dns.start(53, "*", WiFi.softAPIP());
   setupRoutes();
   s_http.begin();
