@@ -4,5 +4,5 @@ bootloader 镜像头 flash 参数: DIO @ 80MHz / 4MB
 app       镜像头 flash 参数: DIO @ 80MHz / 4MB
 flash 参数: keep（不碰构建产物自带的值）
 app0 偏移（从 .pio/build/esp32-c3-devkitm-1/partitions.bin 解析）: 0x10000
-整包: dist/merged-firmware.bin  1293632 字节
+整包: dist/merged-firmware.bin  1294336 字节
 烧录参数: /home/runner/work/moss-box/moss-box/firmware/dist/flash_args.txt
