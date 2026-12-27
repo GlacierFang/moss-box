@@ -36,6 +36,7 @@ static bool wifiConnect(const ProvCreds &c) {
   if (c.ssid[0] == 0) return false;
   char l1[64];
   snprintf(l1, sizeof(l1), "%s", c.ssid);
+  Serial.printf("[wifi] cred ssid=\"%s\" passlen=%u host=%s:%u\n", c.ssid, (unsigned)strlen(c.pass), c.host, (unsigned)c.port);
   displayShowStatus("Wi-Fi", l1, "connecting...", nullptr, 200);
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
@@ -50,12 +51,25 @@ static bool wifiConnect(const ProvCreds &c) {
     delay(STA_RETRY_GAP_MS);
     wdtFeed();
   }
+  Serial.printf("[wifi] status after retries=%d rssi=%d\n", (int)WiFi.status(), (int)WiFi.RSSI());
   if (WiFi.status() == WL_CONNECTED) {
     Serial.printf("[wifi] connected ip=%s\n", WiFi.localIP().toString().c_str());
     displayShowStatus("Wi-Fi OK", WiFi.localIP().toString().c_str(), nullptr, nullptr, 200);
     return true;
   }
   Serial.println("[wifi] connect failed");
+  // 诊断：扫描一次，看能不能看到目标 SSID 以及附近都有谁
+  {
+    int n = WiFi.scanNetworks(true, false);
+    uint32_t ts = millis();
+    while (n == WIFI_SCAN_RUNNING && millis() - ts < 8000) { wdtFeed(); delay(30); n = WiFi.scanComplete(); }
+    Serial.printf("[wifi] scan n=%d\n", n);
+    for (int i = 0; i < n && i < 12; i++) {
+      Serial.printf("[scan] %s rssi=%d enc=%d%s\n", WiFi.SSID(i).c_str(), (int)WiFi.RSSI(i), (int)WiFi.encryptionType(i),
+                    WiFi.SSID(i) == c.ssid ? "  <== target" : "");
+    }
+    WiFi.scanDelete();
+  }
   displayShowStatus("Wi-Fi FAIL", l1, "back to setup", nullptr, 200);
   return false;
 }
