@@ -64,8 +64,11 @@ static void enterProvision() {
     char ap[48];
     provFormatApSsid(ap, sizeof(ap));
     Serial.printf("[prov] AP=%s\n", ap);
+    // ★ 先开热点，再往屏幕上写字 —— 画屏不该挡着热点（曾经卡在这里 → 手机搜不到）
+    provStart(ap);
     displayShowProvision(ap);
-    provRun(ap);  // 阻塞：保存后设备重启；按键短按则返回
+    Serial.println("[prov] screen ok");
+    provLoop();  // 阻塞：保存后设备重启；按键短按则返回
     displaySetBacklight(0);
     displayFillBlack();
     ledsOff();

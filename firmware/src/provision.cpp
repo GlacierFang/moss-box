@@ -245,23 +245,53 @@ static void setupRoutes() {
   });
 }
 
-void provRun(const char *apSsid) {
+bool provStart(const char *apSsid) {
   s_exitReq = false;
   WiFi.disconnect(true);
   delay(120);
   WiFi.mode(WIFI_AP_STA);
-  WiFi.softAP(apSsid);
+  // 射频区域：ESP32-C3 不设区域时部分情况下 AP 不广播
+  WiFi.setCountry("CN");
+  // ESP32-C3 的 SoftAP 只支持信道 1 —— 显式写死，别让默认值碰上别的信道
+  bool ok = false;
+  for (int i = 0; i < 3 && !ok; i++) {
+    // 开放网络（无密码）、最多 6 个客户端、信道 1
+    ok = WiFi.softAP(apSsid, "", 6, 1);
+    if (!ok) {
+      Serial.printf("[prov] softAP 第 %d 次失败，重试\n", i + 1);
+      delay(300);
+    }
+  }
+  Serial.printf("[prov] softAP ok=%d ssid=%s ip=%s ch=1 mac=%s\n",
+                ok ? 1 : 0, apSsid,
+                WiFi.softAPIP().toString().c_str(),
+                WiFi.macAddress().c_str());
   s_dns.start(53, "*", WiFi.softAPIP());
   setupRoutes();
   s_http.begin();
+  return ok;
+}
+
+void provLoop() {
+  uint32_t lastReport = 0;
   while (!s_exitReq) {
     s_dns.processNextRequest();
     s_http.handleClient();
     buttonPoll();
     esp_task_wdt_reset();
+    // 每 5 秒报一次：热点是否还活着、有没有设备连上
+    if (millis() - lastReport > 5000) {
+      lastReport = millis();
+      Serial.printf("[prov] AP alive stations=%d\n", (int)WiFi.softAPgetStationNum());
+    }
     delay(2);
   }
   s_http.stop();
   s_dns.stop();
   WiFi.softAPdisconnect(true);
+}
+
+void provRun(const char *apSsid) {
+  provStart(apSsid);
+  provLoop();
 }
