@@ -125,6 +125,20 @@ def make_routes(engine: Engine):
                     cfg["lamps"]["white_brightness"] = max(0, min(255, int(lp["white_brightness"])))
                 except (TypeError, ValueError):
                     return _json_err("lamps.white_brightness 必须是 0-255 的整数")
+        if "device" in body and isinstance(body["device"], dict):
+            dv = body["device"]
+            dd = cfg.setdefault("device", {})
+            for k, lo, hi in (("rot", 0, 3), ("invert", 0, 1), ("rgb_order", 0, 1), ("led_brightness", 0, 255)):
+                if k in dv:
+                    try:
+                        dd[k] = max(lo, min(hi, int(dv[k])))
+                    except (TypeError, ValueError):
+                        return _json_err("device.%s 必须是整数" % k)
+            if "led_order" in dv:
+                lo2 = str(dv["led_order"]).upper()
+                if lo2 not in ("GRB", "RGB"):
+                    return _json_err("device.led_order 只能是 GRB 或 RGB")
+                dd["led_order"] = lo2
         if "weather" in body and isinstance(body["weather"], dict):
             if "refresh_min" in body["weather"]:
                 cfg["weather"]["refresh_min"] = max(1, int(body["weather"]["refresh_min"]))
@@ -136,6 +150,9 @@ def make_routes(engine: Engine):
                 except (TypeError, ValueError):
                     return _json_err("media.fps 必须是 1-30 的整数")
         engine.save_cfg()
+        # 配置一改就推给在线设备：显示/灯珠那几项立即生效（不用重启）
+        import asyncio as _asyncio
+        _asyncio.create_task(engine.push_device_cfg())
         return JSONResponse({"ok": True, "config": engine.cfg, "rev": engine.cfg.get("rev", 0)})
 
     async def api_geocode(request):
@@ -312,6 +329,8 @@ def create_app(engine: Engine):
                     st = engine.device_state.setdefault(ws, {})
                     st["fw"] = str(msg.get("fw") or "?")
                     log.info("device hello: fw=%s", st["fw"])
+                    # 设备一连上就把显示/灯珠设置推过去（固件支持的话立即生效）
+                    await engine.push_device_cfg(ws)
                     continue
                 if msg.get("event") == "ack":
                     engine.ready[ws] = True

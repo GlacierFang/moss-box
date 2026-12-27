@@ -37,6 +37,13 @@ void ledsSet(const uint8_t rgb[18]) {
   strip.show();
 }
 
+// 运行时改灯珠色序/亮度（后台下发）
+void ledsApplyConfig(bool grb, uint8_t brightness) {
+  ledGrb = grb;
+  strip.setBrightness(brightness ? brightness : 1);
+  strip.show();
+}
+
 void ledsOff() {
   uint8_t z[18] = {0};
   ledsSet(z);

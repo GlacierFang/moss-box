@@ -12,3 +12,4 @@ const uint8_t *netFrameData();
 size_t netFrameLen();
 void netConsumeFrame();
 void netClose();
+void netSetTextHandler(void (*cb)(const char *));   // 服务端文本消息（cfg 等）

@@ -1,5 +1,6 @@
 """播放引擎：选片 → 帧定位（直接循环）→ 灯珠混色/阻尼/作息 → 19B 头 + JPEG。"""
 import asyncio
+import json
 import logging
 import time
 from datetime import datetime
@@ -319,6 +320,31 @@ class Engine:
             except Exception:
                 log.exception("broadcast_loop error")
                 await asyncio.sleep(1)
+
+    # ---------- 设备侧设置（屏幕旋转/反色/色彩序/灯珠色序/亮度）：文本 JSON，运行时生效 ----------
+    def device_cfg_msg(self):
+        d = self.cfg.get("device") or {}
+        return json.dumps({
+            "type": "cfg",
+            "rot": int(d.get("rot", 1)),
+            "inv": int(d.get("invert", 0)),
+            "rgb": int(d.get("rgb_order", 0)),
+            "ledord": str(d.get("led_order", "GRB")).upper(),
+            "ledbrt": int(d.get("led_brightness", 200)),
+        }, separators=(",", ":"))
+
+    async def push_device_cfg(self, ws=None):
+        try:
+            msg = self.device_cfg_msg()
+        except Exception:
+            log.exception("device_cfg_msg")
+            return
+        targets = [ws] if ws is not None else list(self.devices)
+        for w in targets:
+            try:
+                await w.send_text(msg)
+            except Exception:
+                pass
 
     async def weather_loop(self):
         while True:

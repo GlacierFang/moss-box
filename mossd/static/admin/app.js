@@ -206,6 +206,29 @@ function renderLamps() {
   el('n-ss').value = lp.night.screen_scale; el('n-as').value = lp.night.ambient_scale;
   el('n-off').checked = !!lp.night.screen_off;
   el('geo-cur').textContent = '当前地区：' + S.cfg.location.name + ' (' + S.cfg.location.lat + ', ' + S.cfg.location.lon + ')';
+  renderDevice();
+}
+
+function renderDevice() {
+  if (!S.cfg) return;
+  var d = S.cfg.device || {};
+  el('dv-rot').value = String(d.rot == null ? 1 : d.rot);
+  el('dv-inv').value = String(d.invert ? 1 : 0);
+  el('dv-rgb').value = String(d.rgb_order ? 1 : 0);
+  el('dv-ledord').value = (d.led_order || 'GRB').toUpperCase() === 'RGB' ? 'RGB' : 'GRB';
+  el('dv-ledbrt').value = (d.led_brightness == null ? 200 : d.led_brightness);
+  el('dv-ledbrt-out').textContent = el('dv-ledbrt').value;
+}
+el('dv-ledbrt').oninput = function () { el('dv-ledbrt-out').textContent = el('dv-ledbrt').value; };
+el('dv-save').onclick = async function () {
+  var res = await jpost(API + '/config', {device: {
+    rot: Number(el('dv-rot').value), invert: Number(el('dv-inv').value), rgb_order: Number(el('dv-rgb').value),
+    led_order: el('dv-ledord').value, led_brightness: Number(el('dv-ledbrt').value)
+  }}, 'PUT');
+  if (!res.ok) { alert(res.error || '保存失败'); return; }
+  S.cfg = res.config;
+  renderDevice();
+  toast('已下发到设备');
 }
 function updateLampOuts() {
   var d = Number(el('lp-damp').value), s = Number(el('lp-sat').value), b = Number(el('lp-bmax').value);

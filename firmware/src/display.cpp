@@ -61,6 +61,16 @@ class LGFX : public lgfx::LGFX_Device {
       _light_instance.config(cfg);
     }
   }
+
+  // 运行时应用设置（后台下发 cfg，不重启）：色彩序 → 重发 MADCTL；旋转；反色
+  void applyRuntime(const DevSettings &s) {
+    auto pc = _panel_instance.config();
+    pc.rgb_order = (s.rgbOrder != 0);
+    pc.invert = (s.invert != 0);
+    _panel_instance.config(pc);
+    setRotation(s.rot);
+    invertDisplay(s.invert != 0);
+  }
 };
 
 static LGFX tft;
@@ -104,6 +114,10 @@ void displayShowStatus(const char *title, const char *l1, const char *l2, const 
   if (l1 && *l1) tft.drawString(l1, cx, 70);
   if (l2 && *l2) tft.drawString(l2, cx, 100);
   if (l3 && *l3) tft.drawString(l3, cx, 130);
+}
+
+void displayApplyRuntime(const DevSettings &s) {
+  tft.applyRuntime(s);
 }
 
 void displayShowBoot(const DevSettings &s) {

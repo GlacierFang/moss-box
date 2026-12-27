@@ -38,6 +38,13 @@ DEFAULTS = {
         "night": {"start": "23:00", "end": "07:00", "screen_scale": 0.4,
                   "ambient_scale": 0.6, "screen_off": False},
     },
+    "device": {
+        "rot": 1,            # 屏幕旋转 0..3（90° 的倍数）
+        "invert": 0,         # 屏幕反色 0/1
+        "rgb_order": 0,      # 0=RGB 1=BGR（红蓝互换）
+        "led_order": "GRB",  # 灯珠色序 GRB / RGB
+        "led_brightness": 200,
+    },
     "media": {
         "fps": 15,       # 输出帧率（后台可调）；素材内容帧率见 media.CONTENT_FPS
         "weather": {},   # slot -> {file, frames, fps, thumb, title}（固定 24 槽，不在后台编辑）

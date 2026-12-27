@@ -127,11 +127,47 @@ static void processPendingFrame() {
 
 static void showServerConnecting();
 
+// ---- 后台下发的设备设置（文本 JSON）：{"type":"cfg","rot":1,"inv":0,"rgb":0,"ledord":"GRB","ledbrt":200} ----
+static int cfgInt(const char *js, const char *key, int def) {
+  char pat[24];
+  snprintf(pat, sizeof(pat), "\"%s\":", key);
+  const char *p = strstr(js, pat);
+  if (!p) return def;
+  p += strlen(pat);
+  while (*p == ' ') p++;
+  if (*p != '-' && (*p < '0' || *p > '9')) return def;
+  return atoi(p);
+}
+
+static void onCfgText(const char *js) {
+  if (!js || !strstr(js, "\"cfg\"")) return;
+  Serial.printf("[cfg] %s\n", js);
+  DevSettings s = s_settings;
+  s.rot = (uint8_t)constrain(cfgInt(js, "rot", s.rot), 0, 3);
+  s.invert = cfgInt(js, "inv", s.invert) ? 1 : 0;
+  s.rgbOrder = cfgInt(js, "rgb", s.rgbOrder) ? 1 : 0;
+  s.ledBrightness = (uint8_t)constrain(cfgInt(js, "ledbrt", s.ledBrightness), 1, 255);
+  const char *lo = strstr(js, "\"ledord\"");
+  if (lo) {
+    const char *q = strchr(lo, ':');
+    if (q) {
+      q++;
+      while (*q == ' ') q++;
+      if (*q == '"') { q++; s.ledGrb = (q[0] == 'G') ? 1 : 0; }
+    }
+  }
+  s_settings = s;
+  settingsSave(&s);
+  displayApplyRuntime(s);
+  ledsApplyConfig(s.ledGrb != 0, s.ledBrightness);
+}
+
 void setup() {
   Serial.begin(115200);
   delay(100);
   Serial.printf("\n[moss-box] fw %s\n", FW_VERSION);
   wdtInit();
+  netSetTextHandler(onCfgText);
   buttonInit(onButton);
   settingsLoad(&s_settings);
   displayInit(s_settings);

@@ -16,12 +16,18 @@ static unsigned long s_lastTryMs = 0;
 static unsigned long s_backoffMs = WS_RETRY_MIN_MS;
 static bool s_connected = false;
 static bool s_handlersSet = false;
+static void (*s_textCb)(const char *) = nullptr;
+
+void netSetTextHandler(void (*cb)(const char *)) { s_textCb = cb; }
 
 static void ensureHandlers() {
   if (s_handlersSet) return;
   s_handlersSet = true;
   s_ws.onMessage([](WebsocketsMessage msg) {
-    if (!msg.isBinary()) return;
+    if (!msg.isBinary()) {
+      if (s_textCb) s_textCb(msg.c_str());
+      return;
+    }
     const std::string &raw = msg.rawData();
     if (raw.size() < PROTO_HEADER_LEN || raw.size() > FRAME_MAX_BYTES) return;
     // 上一帧还没画完（等 ack）时，丢掉新帧：避免覆盖正在解码的帧导致撕裂

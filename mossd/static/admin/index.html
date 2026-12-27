@@ -154,6 +154,20 @@
     <p class="hint">白光颜色在「灯光编排」里设置。</p>
   </div>
   <div class="card">
+    <h3>显示与灯珠（设备端，改完立即生效）</h3>
+    <div class="row">
+      屏幕旋转 <select id="dv-rot"><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select>
+      反色 <select id="dv-inv"><option value="0">正常</option><option value="1">反色</option></select>
+      色彩序 <select id="dv-rgb"><option value="0">RGB</option><option value="1">BGR（红蓝互换）</option></select>
+    </div>
+    <div class="row">
+      灯珠色序 <select id="dv-ledord"><option value="GRB">GRB（常见）</option><option value="RGB">RGB</option></select>
+      灯珠亮度 <input id="dv-ledbrt" type="range" min="1" max="255" step="1"><span id="dv-ledbrt-out"></span>
+      <button id="dv-save">保存并下发</button>
+    </div>
+    <p class="hint">这些是面板/灯带的校准参数，保存在后台，设备一连上就会收到并<b>立即生效</b>（不用重启、不用进配网）。改旋转/颜色后画面上那帧可能瞬间歪一下，下一帧就正了。</p>
+  </div>
+  <div class="card">
     <h3>夜间压暗策略</h3>
     <div class="row">
       起 <input id="n-start" type="time"> 止 <input id="n-end" type="time">
@@ -166,6 +180,6 @@
 </section>
 </main>
 <div id="toast" class="toast hidden"></div>
-<script src="static/app.js?v=12"></script>
+<script src="static/app.js?v=13"></script>
 </body>
 </html>

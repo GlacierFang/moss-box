@@ -92,7 +92,7 @@ button{width:100%;margin-top:16px;padding:11px;border:0;border-radius:8px;backgr
 details{margin-top:14px;border:1px solid #2A3038;border-radius:8px;padding:8px 10px}
 summary{font-size:14px;color:#E8ECEF;cursor:pointer}</style></head><body><div class="card">
 <h1>moss-box 配网</h1>
-<div class="tip"><b>怎么用：</b><br>1) 手机连上设备热点 <b>moss-box-setup-XXXX</b>（无密码）<br>2) 浏览器打开 <b>http://192.168.4.1</b>（本页；此时手机没有外网是正常的）<br>3) 选一个 2.4G Wi-Fi，填密码；「服务器地址」是运行后台那台电脑的 <b>IP:端口</b><br>4) 要改屏幕/灯珠就展开下面那块<br>5) 点最下面「保存并重启」——<b>所有设置一次保存、一次重启</b></div>
+<div class="tip"><b>怎么用：</b><br>1) 手机连上设备热点 <b>moss-box-setup-XXXX</b>（无密码）<br>2) 浏览器打开 <b>http://192.168.4.1</b>（本页；此时手机没有外网是正常的）<br>3) 选一个 2.4G Wi-Fi，填密码；「服务器地址」是运行后台那台电脑的 <b>IP:端口</b><br>4) 点最下面「保存并重启」<br><br>屏幕旋转/反色/色彩序/灯珠色序/亮度 已移到<b>后台「作息与地区」→「显示与灯珠」</b>，改完立即生效，不用在这里改。</div>
 <form method="POST" action="/save">
 <label>附近的 Wi-Fi <a href="/scan" style="color:#6B9E78;float:right;font-size:12px">重试扫描</a></label>
 <div id="aps" class="tip">扫描中…</div>
@@ -145,23 +145,6 @@ static void handleRoot() {
   html += "\"><label for=\"host\">服务器地址（IP 或 IP:端口，默认端口 " + String(PROV_DEFAULT_PORT) + "）</label><input id=\"host\" name=\"host\" value=\"";
   html += attrEscape(hostv);
   html += "\">";
-  html += "<details><summary>显示与灯珠（点开）</summary>";
-  html += "<label>屏幕旋转</label><select name='rot'>";
-  for (int i = 0; i < 4; i++) {
-    html += "<option value='" + String(i) + "'" + (s.rot == i ? " selected" : "") + ">" + String(i * 90) + " 度</option>";
-  }
-  html += "</select><label>屏幕反色</label><select name='inv'>";
-  html += "<option value='0'" + String(s.invert ? "" : " selected") + ">正常</option>";
-  html += "<option value='1'" + String(s.invert ? " selected" : "") + ">反色</option>";
-  html += "</select><label>屏幕色彩序</label><select name='rgb'>";
-  html += "<option value='0'" + String(s.rgbOrder ? "" : " selected") + ">RGB（正常）</option>";
-  html += "<option value='1'" + String(s.rgbOrder ? " selected" : "") + ">BGR（红蓝互换）</option>";
-  html += "</select><label>灯珠色序</label><select name='ledord'>";
-  html += "<option value='1'" + String(s.ledGrb ? " selected" : "") + ">GRB（WS2812B 常见）</option>";
-  html += "<option value='0'" + String(s.ledGrb ? "" : " selected") + ">RGB</option>";
-  html += "</select><label>灯珠亮度 " + String(s.ledBrightness) + "</label>";
-  html += "<input type='range' name='ledbrt' min='1' max='255' value='" + String(s.ledBrightness) + "'>";
-  html += "</details>";
   html += "<button type='submit'>保存并重启</button></form>";
   html += "<form method='POST' action='/settings/reset'><button type='submit' style='background:#5A6570'>恢复出厂设置并重启</button></form>";
   html += FPSTR(PAGE_SCRIPT);
@@ -206,16 +189,6 @@ static void handleSave() {
     return;
   }
   provSave(ssid.c_str(), pass.c_str(), host.c_str(), port);
-  // 同一表单里的显示与灯珠设置
-  DevSettings ds;
-  settingsLoad(&ds);
-  ds.rot = (uint8_t)constrain(s_http.arg("rot").toInt(), 0, 3);
-  ds.invert = (s_http.arg("inv") == "1") ? 1 : 0;
-  ds.rgbOrder = (s_http.arg("rgb") == "1") ? 1 : 0;
-  ds.ledGrb = (s_http.arg("ledord") == "0") ? 0 : 1;
-  int brt = s_http.arg("ledbrt").toInt();
-  ds.ledBrightness = (uint8_t)constrain(brt > 0 ? brt : LED_BRIGHTNESS, 1, 255);
-  settingsSave(&ds);
   char l1[64];
   snprintf(l1, sizeof(l1), "%s", ssid.c_str());
   displayShowStatus("SAVED", l1, hostRaw.c_str(), "rebooting...", 255);
