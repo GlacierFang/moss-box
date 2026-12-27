@@ -1,43 +1,43 @@
 ### build 目录内容
-total 39664
-drwxr-xr-x 20 runner runner     4096 Dec 27 11:59 .
-drwxr-xr-x  3 runner runner     4096 Dec 27 11:58 ..
--rw-r--r--  1 runner runner   562949 Dec 27 11:59 .sconsign311.dblite
-drwxr-xr-x  3 runner runner     4096 Dec 27 11:59 FrameworkArduino
--rw-r--r--  1 runner runner    19456 Dec 27 11:58 bootloader.bin
--rw-r--r--  1 runner runner  1227136 Dec 27 11:59 firmware.bin
--rwxr-xr-x  1 runner runner 20878404 Dec 27 11:59 firmware.elf
--rw-r--r--  1 runner runner 14018901 Dec 27 11:59 firmware.map
-drwxr-xr-x  3 runner runner     4096 Dec 27 11:59 lib147
-drwxr-xr-x  3 runner runner     4096 Dec 27 11:59 lib1ce
-drwxr-xr-x  3 runner runner     4096 Dec 27 11:58 lib30b
-drwxr-xr-x  3 runner runner     4096 Dec 27 11:58 lib487
-drwxr-xr-x  3 runner runner     4096 Dec 27 11:58 lib4b6
-drwxr-xr-x  3 runner runner     4096 Dec 27 11:58 lib595
-drwxr-xr-x  3 runner runner     4096 Dec 27 11:58 lib59e
-drwxr-xr-x  3 runner runner     4096 Dec 27 11:58 lib67b
-drwxr-xr-x  3 runner runner     4096 Dec 27 11:59 lib7aa
-drwxr-xr-x  3 runner runner     4096 Dec 27 11:58 lib801
-drwxr-xr-x  3 runner runner     4096 Dec 27 11:59 lib92c
-drwxr-xr-x  3 runner runner     4096 Dec 27 11:58 lib939
-drwxr-xr-x  3 runner runner     4096 Dec 27 11:58 lib989
--rw-r--r--  1 runner runner  4846992 Dec 27 11:59 libFrameworkArduino.a
-drwxr-xr-x  3 runner runner     4096 Dec 27 11:58 liba33
-drwxr-xr-x  3 runner runner     4096 Dec 27 11:59 libe70
-drwxr-xr-x  3 runner runner     4096 Dec 27 11:58 libf0e
--rw-r--r--  1 runner runner     3072 Dec 27 11:58 partitions.bin
-drwxr-xr-x  2 runner runner     4096 Dec 27 11:58 src
+total 39668
+drwxr-xr-x 20 runner runner     4096 Dec 27 12:05 .
+drwxr-xr-x  3 runner runner     4096 Dec 27 12:04 ..
+-rw-r--r--  1 runner runner   562991 Dec 27 12:05 .sconsign311.dblite
+drwxr-xr-x  3 runner runner     4096 Dec 27 12:05 FrameworkArduino
+-rw-r--r--  1 runner runner    19456 Dec 27 12:04 bootloader.bin
+-rw-r--r--  1 runner runner  1227376 Dec 27 12:05 firmware.bin
+-rwxr-xr-x  1 runner runner 20883200 Dec 27 12:05 firmware.elf
+-rw-r--r--  1 runner runner 14018901 Dec 27 12:05 firmware.map
+drwxr-xr-x  3 runner runner     4096 Dec 27 12:05 lib147
+drwxr-xr-x  3 runner runner     4096 Dec 27 12:05 lib1ce
+drwxr-xr-x  3 runner runner     4096 Dec 27 12:04 lib30b
+drwxr-xr-x  3 runner runner     4096 Dec 27 12:04 lib487
+drwxr-xr-x  3 runner runner     4096 Dec 27 12:05 lib4b6
+drwxr-xr-x  3 runner runner     4096 Dec 27 12:05 lib595
+drwxr-xr-x  3 runner runner     4096 Dec 27 12:05 lib59e
+drwxr-xr-x  3 runner runner     4096 Dec 27 12:04 lib67b
+drwxr-xr-x  3 runner runner     4096 Dec 27 12:05 lib7aa
+drwxr-xr-x  3 runner runner     4096 Dec 27 12:05 lib801
+drwxr-xr-x  3 runner runner     4096 Dec 27 12:05 lib92c
+drwxr-xr-x  3 runner runner     4096 Dec 27 12:04 lib939
+drwxr-xr-x  3 runner runner     4096 Dec 27 12:04 lib989
+-rw-r--r--  1 runner runner  4846992 Dec 27 12:05 libFrameworkArduino.a
+drwxr-xr-x  3 runner runner     4096 Dec 27 12:04 liba33
+drwxr-xr-x  3 runner runner     4096 Dec 27 12:05 libe70
+drwxr-xr-x  3 runner runner     4096 Dec 27 12:04 libf0e
+-rw-r--r--  1 runner runner     3072 Dec 27 12:04 partitions.bin
+drwxr-xr-x  2 runner runner     4096 Dec 27 12:04 src
 
 ### 收集到的产物
   bootloader.bin  19456 字节
-  firmware.bin  1227136 字节
+  firmware.bin  1227376 字节
   partitions.bin  3072 字节
   共 3 个 bin
 ### sha256
 e9a54c782f93755dd80053f50857a5022fe094c553ef54b06441e029da8a9fbb  bootloader.bin
-5bf9496c540cf355666bd2a187ba221daaf75d175260d4caab5618b6ed42ed7d  firmware.bin
+7b46c7da324afbccf0406e1cbbed85f341f42d8d41dd24b6ec2f1017159fc87f  firmware.bin
 148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1  partitions.bin
-  merged-firmware.bin  1292672 字节（整包，烧录地址 0x0）
-5f3b916b03b3b7659140dba9710feb0cf107e876a46626a3c6d2da158b8a2d2e  merged-firmware.bin
+  merged-firmware.bin  1292912 字节（整包，烧录地址 0x0）
+8beb5e28288d6c37f04df30a223eaeb37bfc1c2a3f38183ef61ee42b9ed61743  merged-firmware.bin
 cf1addfeacb6377df44057b9cba964f72adb9ef82b35a48e37094e7922331ddb  flash_args.txt
   firmware.symbols.txt  11173 行
