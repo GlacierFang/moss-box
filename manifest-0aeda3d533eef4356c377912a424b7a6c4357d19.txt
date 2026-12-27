@@ -1,0 +1,43 @@
+### build 目录内容
+total 39680
+drwxr-xr-x 20 runner runner     4096 Dec 27 14:52 .
+drwxr-xr-x  3 runner runner     4096 Dec 27 14:51 ..
+-rw-r--r--  1 runner runner   562752 Dec 27 14:52 .sconsign311.dblite
+drwxr-xr-x  3 runner runner     4096 Dec 27 14:52 FrameworkArduino
+-rw-r--r--  1 runner runner    19456 Dec 27 14:51 bootloader.bin
+-rw-r--r--  1 runner runner  1228800 Dec 27 14:52 firmware.bin
+-rwxr-xr-x  1 runner runner 20887852 Dec 27 14:52 firmware.elf
+-rw-r--r--  1 runner runner 14024827 Dec 27 14:52 firmware.map
+drwxr-xr-x  3 runner runner     4096 Dec 27 14:51 lib147
+drwxr-xr-x  3 runner runner     4096 Dec 27 14:51 lib1ce
+drwxr-xr-x  3 runner runner     4096 Dec 27 14:51 lib30b
+drwxr-xr-x  3 runner runner     4096 Dec 27 14:51 lib487
+drwxr-xr-x  3 runner runner     4096 Dec 27 14:51 lib4b6
+drwxr-xr-x  3 runner runner     4096 Dec 27 14:51 lib595
+drwxr-xr-x  3 runner runner     4096 Dec 27 14:51 lib59e
+drwxr-xr-x  3 runner runner     4096 Dec 27 14:51 lib67b
+drwxr-xr-x  3 runner runner     4096 Dec 27 14:51 lib7aa
+drwxr-xr-x  3 runner runner     4096 Dec 27 14:51 lib801
+drwxr-xr-x  3 runner runner     4096 Dec 27 14:51 lib92c
+drwxr-xr-x  3 runner runner     4096 Dec 27 14:51 lib939
+drwxr-xr-x  3 runner runner     4096 Dec 27 14:51 lib989
+-rw-r--r--  1 runner runner  4846992 Dec 27 14:52 libFrameworkArduino.a
+drwxr-xr-x  3 runner runner     4096 Dec 27 14:51 liba33
+drwxr-xr-x  3 runner runner     4096 Dec 27 14:51 libe70
+drwxr-xr-x  3 runner runner     4096 Dec 27 14:51 libf0e
+-rw-r--r--  1 runner runner     3072 Dec 27 14:51 partitions.bin
+drwxr-xr-x  2 runner runner     4096 Dec 27 14:51 src
+
+### 收集到的产物
+  bootloader.bin  19456 字节
+  firmware.bin  1228800 字节
+  partitions.bin  3072 字节
+  共 3 个 bin
+### sha256
+e9a54c782f93755dd80053f50857a5022fe094c553ef54b06441e029da8a9fbb  bootloader.bin
+738da3401903f9e5035ab4fe7c3ffb4dc3a827f4ac49199c127a44ab81bda4c9  firmware.bin
+148b959cbff1c38aa8e1d5c0ba9d612c54997b945e56a63f41223eef650653a1  partitions.bin
+  merged-firmware.bin  1294336 字节（整包，烧录地址 0x0）
+63e13c2c6d0da092aeebdc935224d0d500cd83fb75db012374b8fc3e11235a4a  merged-firmware.bin
+cf1addfeacb6377df44057b9cba964f72adb9ef82b35a48e37094e7922331ddb  flash_args.txt
+  firmware.symbols.txt  11199 行
