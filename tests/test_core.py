@@ -89,15 +89,15 @@ def test_lamps():
     e.cfg["lamps"]["damping"] = 0.0
     e.cfg["lamps"]["roles"] = [
         {"type": "white"}, {"type": "fixed", "color": [100, 50, 25]},
-        {"type": "ambient", "zone": "strip0"}, {"type": "off"},
-        {"type": "ambient", "zone": "left"}, {"type": "ambient", "zone": "top"},
+        {"type": "ambient"}, {"type": "off"},
+        {"type": "ambient"}, {"type": "ambient"},
     ]
-    zones = bytes([200, 100, 50] * 10)
+    zones = bytes([200, 100, 50] * 6)
     bl, lamps = e.compute_lamps(zones, datetime(2026, 1, 1, 12, 0))
     assert bl == 255
     assert lamps[0] == (255, 220, 170)   # white, factor 1
     assert lamps[1] == (100, 50, 25)
-    assert lamps[2] == (200, 100, 50)
+    assert lamps[2] == (226, 160, 113)   # 吸色：gamma 0.5 提亮后的 (200,100,50)
     assert lamps[3] == (0, 0, 0)
     e.cfg["runtime"]["muted"] = True
     bl, lamps = e.compute_lamps(zones, datetime(2026, 1, 1, 12, 0))

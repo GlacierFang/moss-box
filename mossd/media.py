@@ -41,7 +41,7 @@ def probe(path):
 
 
 def _zone_colors(img):
-    """从 320×240 帧算 10 个区域的平均色，返回 30 字节。"""
+    """从 320×240 帧算 6 栏的平均色（整列），返回 18 字节。"""
     small = img.convert("RGB").resize((60, 45), Image.BILINEAR)
     px = small.load()
     out = bytearray()
@@ -60,10 +60,6 @@ def _zone_colors(img):
     for i in range(6):
         col = 5 - i
         out += mean(col * 10, 0, (col + 1) * 10, 45)   # strip0..5（整列，右→左）
-    out += mean(0, 0, 20, 45)                         # left
-    out += mean(20, 0, 40, 45)                        # center
-    out += mean(40, 0, 60, 45)                        # right
-    out += mean(0, 0, 60, 15)                         # top（上 1/3）
     return bytes(out)
 
 

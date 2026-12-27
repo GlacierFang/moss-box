@@ -15,7 +15,7 @@
 
     <!-- 灯光编排 -->
     <view class="card">
-      <view class="cap">灯光编排 <text class="cap-v">6 颗灯珠（0–5）</text></view>
+      <view class="cap">灯光编排 <text class="cap-v">6 颗灯珠（0–5，0 在最右）</text></view>
       <view v-for="(l, i) in lamps" :key="i" class="lamp">
         <view class="lamp-h">
           <text class="lamp-n">灯珠 {{ i }}</text>
@@ -28,11 +28,6 @@
             <view class="chip" :style="{ background: rgbCss(l.color) }"></view>
             <text class="chip-t">颜色 {{ hexOf(l.color) }}</text>
           </view>
-        </view>
-        <view class="lamp-b" v-if="l.type === 'ambient'">
-          <picker mode="selector" :range="zoneLabels" :value="zoneIndex(l.zone)" @change="onZone(i, $event)">
-            <view class="chipwrap"><text class="chip-t">吸色分区：{{ zoneLabel(l.zone) }}</text></view>
-          </picker>
         </view>
       </view>
     </view>
@@ -162,8 +157,6 @@
 <script>
 import api from '../../common/api.js'
 
-const ZONES = ['strip0', 'strip1', 'strip2', 'strip3', 'strip4', 'strip5', 'left', 'center', 'right', 'top']
-const ZONE_LABELS = ['横条 0', '横条 1', '横条 2', '横条 3', '横条 4', '横条 5', '左', '中', '右', '上']
 
 export default {
   data() {
@@ -178,14 +171,13 @@ export default {
         { k: 'ambient', t: '吸色' },
         { k: 'off', t: '关' }
       ],
-      zoneLabels: ZONE_LABELS,
       lamps: [
-        { type: 'ambient', zone: 'strip0', color: [127, 127, 127] },
-        { type: 'ambient', zone: 'strip1', color: [127, 127, 127] },
-        { type: 'ambient', zone: 'strip2', color: [127, 127, 127] },
-        { type: 'ambient', zone: 'strip3', color: [127, 127, 127] },
-        { type: 'ambient', zone: 'strip4', color: [127, 127, 127] },
-        { type: 'ambient', zone: 'strip5', color: [127, 127, 127] }
+        { type: 'ambient', color: [127, 127, 127] },
+        { type: 'ambient', color: [127, 127, 127] },
+        { type: 'ambient', color: [127, 127, 127] },
+        { type: 'ambient', color: [127, 127, 127] },
+        { type: 'ambient', color: [127, 127, 127] },
+        { type: 'ambient', color: [127, 127, 127] }
       ],
       damping: 0.12,
       saturation: 1.0,
@@ -252,7 +244,6 @@ export default {
           const t = r0.type || 'off'
           next.push({
             type: t === 'white' || t === 'fixed' || t === 'ambient' || t === 'off' ? t : 'off',
-            zone: r0.zone || ZONES[i % 6],
             color: (r0.color && r0.color.length === 3) ? r0.color.slice(0, 3) : [127, 127, 127]
           })
         }
@@ -307,7 +298,7 @@ export default {
     },
     rolesPayload() {
       return this.lamps.map((l) => {
-        if (l.type === 'ambient') return { type: 'ambient', zone: l.zone || 'strip0' }
+        if (l.type === 'ambient') return { type: 'ambient' }
         if (l.type === 'fixed') return { type: 'fixed', color: l.color.slice(0, 3) }
         return { type: l.type }
       })
@@ -316,23 +307,9 @@ export default {
       if (this.lamps[i].type === t) return
       this.$set(this.lamps, i, {
         type: t,
-        zone: this.lamps[i].zone || ZONES[i % 6],
         color: this.lamps[i].color || [127, 127, 127]
       })
       this.saveLamps({ roles: this.rolesPayload() })
-    },
-    onZone(i, e) {
-      const z = ZONES[Number(e.detail.value)]
-      this.$set(this.lamps, i, { type: 'ambient', zone: z, color: this.lamps[i].color })
-      this.saveLamps({ roles: this.rolesPayload() })
-    },
-    zoneIndex(z) {
-      const k = ZONES.indexOf(z)
-      return k < 0 ? 0 : k
-    },
-    zoneLabel(z) {
-      const k = ZONES.indexOf(z)
-      return k < 0 ? (z || '横条 0') : ZONE_LABELS[k]
     },
     onDamping(e) {
       const v = Number(e.detail.value)
@@ -381,7 +358,7 @@ export default {
       } else {
         const i = this.colorIdx
         const lamp = this.lamps[i]
-        this.$set(this.lamps, i, { type: lamp.type, zone: lamp.zone, color: c })
+        this.$set(this.lamps, i, { type: lamp.type, color: c })
         this.saveLamps({ roles: this.rolesPayload() })
       }
       this.colorOpen = false

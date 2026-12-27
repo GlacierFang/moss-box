@@ -101,11 +101,6 @@ def make_routes(engine: Engine):
                     if t not in {"white", "ambient", "fixed", "off"}:
                         return _json_err("未知灯珠角色: %r" % (t,))
                     item = {"type": t}
-                    if t == "ambient":
-                        z = r.get("zone")
-                        if z not in ZONES:
-                            return _json_err("未知分区: %r" % (z,))
-                        item["zone"] = z
                     if t == "fixed":
                         col = r.get("color") or [127, 127, 127]
                         item["color"] = [max(0, min(255, int(c))) for c in list(col)[:3]]

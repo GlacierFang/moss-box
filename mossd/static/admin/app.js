@@ -10,7 +10,6 @@ async function jpost(u, body, method) {
   return r.json();
 }
 
-var ZONES = [['strip0','横条0（最右）'],['strip1','横条1'],['strip2','横条2'],['strip3','横条3'],['strip4','横条4'],['strip5','横条5（最左）'],['left','左'],['center','中'],['right','右'],['top','顶部']];
 var WCN = {sunny:'晴',cloudy:'多云',overcast:'阴/雾',rain:'雨',storm:'雷暴',snow:'雪'};
 var PCN = {dawn:'晨',day:'昼',dusk:'昏',night:'夜'};
 
@@ -149,8 +148,6 @@ function collectLampInputs() {
     if (!t) continue;
     var cur = roleState[i] || {type: 'off'};
     cur.type = t.value;
-    var zs = el('lampcfg').querySelector('[data-lzone="' + i + '"]');
-    if (zs) cur.zone = zs.value;
     var cl = el('lampcfg').querySelector('[data-lcolor="' + i + '"]');
     if (cl) cur.color = fromHex(cl.value);
     roleState[i] = cur;
@@ -168,11 +165,7 @@ function renderLampCards() {
       var nm = {ambient:'画面吸色', white:'白光主灯', fixed:'固定色', off:'关闭'}[t];
       return '<option value="' + t + '"' + (r.type === t ? ' selected' : '') + '>' + nm + '</option>';
     }).join('') + '</select>';
-    if (r.type === 'ambient') {
-      html += '<div class="row"><select data-lzone="' + i + '">' + ZONES.map(function (z) {
-        return '<option value="' + z[0] + '"' + (r.zone === z[0] ? ' selected' : '') + '>吸色区：' + z[1] + '</option>';
-      }).join('') + '</select></div>';
-    } else if (r.type === 'fixed') {
+    if (r.type === 'fixed') {
       html += '<div class="row"><input type="color" data-lcolor="' + i + '" value="' + toHex(r.color || [127,127,127]) + '"></div>';
     }
     html += '</div>';
@@ -253,7 +246,6 @@ el('lp-save').onclick = async function () {
   for (var i = 0; i < 6; i++) {
     var cur = roleState[i] || {type: 'off'};
     var r = {type: cur.type};
-    if (cur.type === 'ambient') r.zone = cur.zone || 'strip' + i;
     if (cur.type === 'fixed') r.color = cur.color || [127, 127, 127];
     roles.push(r);
   }

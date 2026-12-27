@@ -13,22 +13,15 @@ CONFIG_PATH = DATA / "config.json"
 
 WEATHER_CATEGORIES = ["sunny", "cloudy", "overcast", "rain", "storm", "snow"]
 PERIODS = ["dawn", "day", "dusk", "night"]
-ZONES = ["strip0", "strip1", "strip2", "strip3", "strip4", "strip5",
-         "left", "center", "right", "top"]
+# 6 颗灯珠横排在画面上方 → 6 栏一一对应（strip0=最右栏，因为灯珠 0 在最右）
+ZONES = ["strip0", "strip1", "strip2", "strip3", "strip4", "strip5"]
 
 DEFAULTS = {
     "location": {"name": "北京", "lat": 39.9042, "lon": 116.4074, "timezone": "Asia/Shanghai"},
     "weather": {"refresh_min": 15},
     "runtime": {"mode": "weather", "custom_index": 0, "muted": False},
     "lamps": {
-        "roles": [
-            {"type": "ambient", "zone": "strip0"},
-            {"type": "ambient", "zone": "strip1"},
-            {"type": "ambient", "zone": "strip2"},
-            {"type": "ambient", "zone": "strip3"},
-            {"type": "ambient", "zone": "strip4"},
-            {"type": "ambient", "zone": "strip5"},
-        ],
+        "roles": [{"type": "ambient"} for _ in range(6)],
         "damping": 0.12,
         "saturation": 1.0,
         "brightness_max": 255,

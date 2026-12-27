@@ -6,7 +6,7 @@ import time
 from datetime import datetime
 
 from . import media, weather
-from .config import DATA, ZONES
+from .config import DATA
 
 log = logging.getLogger("mossd.engine")
 
@@ -147,9 +147,8 @@ class Engine:
             elif typ == "fixed" and not muted:
                 target = _scale(tuple(role.get("color") or (127, 127, 127)), bmax * amb_scale)
             elif typ == "ambient" and not muted:
-                z = role.get("zone") or ZONES[i % 6]
-                zi = ZONES.index(z) if z in ZONES else i
-                raw = tuple(zone_bytes[zi * 3: zi * 3 + 3]) if len(zone_bytes) >= 30 else (0, 0, 0)
+                # 灯珠 i 固定取画面正对它那一栏（右→左：i=0 最右）
+                raw = tuple(zone_bytes[i * 3: i * 3 + 3]) if len(zone_bytes) >= 18 else (0, 0, 0)
                 target = _scale(_lift(_saturate(raw, sat)), bmax * amb_scale)
             else:
                 target = (0, 0, 0)
@@ -180,7 +179,7 @@ class Engine:
 
         mid = item.get("media_id") or item.get("id")
         lights = media.load_lights(mid)
-        z = lights[fidx * 30: fidx * 30 + 30] if fidx * 30 + 30 <= len(lights) else b""
+        z = lights[fidx * 18: fidx * 18 + 18] if fidx * 18 + 18 <= len(lights) else b""
         backlight, lamps = self.compute_lamps(z, now)
         header = bytes([backlight]) + b"".join(bytes(c) for c in lamps)
         self.last_header = header
