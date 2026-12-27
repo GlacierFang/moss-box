@@ -41,14 +41,20 @@ static bool wifiConnect(const ProvCreds &c) {
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
   WiFi.setAutoReconnect(true);
-  WiFi.begin(c.ssid, c.pass);
-  unsigned long t0 = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - t0 < STA_CONNECT_TIMEOUT_MS) {
-    delay(100);
-    wdtFeed();
-  }
-  for (int i = 0; i < STA_RETRY_COUNT && WiFi.status() != WL_CONNECTED; i++) {
-    delay(STA_RETRY_GAP_MS);
+  // ★ 以前这里是「begin 一次 + 死等 30×2s」，根本不是重试（core 对 AUTH_FAIL 也不会自己重连）
+  //   → 一次失败就 69s 后放弃 → 永远卡在配网。现在每轮真的重发 begin。
+  const int attempts = 6;
+  for (int attempt = 1; attempt <= attempts; attempt++) {
+    Serial.printf("[wifi] attempt %d/%d\n", attempt, attempts);
+    WiFi.begin(c.ssid, c.pass);
+    unsigned long t0 = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - t0 < STA_CONNECT_TIMEOUT_MS) {
+      delay(100);
+      wdtFeed();
+    }
+    if (WiFi.status() == WL_CONNECTED) break;
+    Serial.printf("[wifi] attempt %d failed status=%d\n", attempt, (int)WiFi.status());
+    delay(500);
     wdtFeed();
   }
   Serial.printf("[wifi] status after retries=%d rssi=%d\n", (int)WiFi.status(), (int)WiFi.RSSI());
