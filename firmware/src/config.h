@@ -1,7 +1,7 @@
 #pragma once
 
 // ==================== 固件版本 ====================
-#define FW_VERSION "0.1.6"
+#define FW_VERSION "0.1.7"
 
 // ==================== 引脚（ESP32-C3 SuperMini，Type-C 朝上） ====================
 #define PIN_SCL 4    // 屏 SPI 时钟
@@ -12,6 +12,9 @@
 #define PIN_BL  3    // 屏 背光 PWM
 #define PIN_LED 1    // WS2812 数据
 #define PIN_BTN 0    // 物理按键（内部上拉，按下接地）
+
+// 上电自检：灯带全红 + 背光拉满 3 秒（验接线；正式用可改 0）
+#define SELFTEST_ON_BOOT 1
 
 // ==================== 屏幕校准（内置出厂默认） ====================
 // 这些是“出厂默认值”，会被 NVS 里的网页设置覆盖；

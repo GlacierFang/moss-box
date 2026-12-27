@@ -129,6 +129,23 @@ void setup() {
   displayInit(s_settings);
   ledsInit(s_settings);
 
+#if SELFTEST_ON_BOOT
+  // 上电自检：灯带 6 颗全亮红 + 背光拉满 3 秒 —— 单独验证接线，不用等配网
+  {
+    uint8_t red[18];
+    for (int i = 0; i < 6; i++) { red[i * 3] = 255; red[i * 3 + 1] = 0; red[i * 3 + 2] = 0; }
+    displaySetBacklight(255);
+    ledsSet(red);
+    Serial.println("[selftest] leds red + backlight 255 (3s)");
+    unsigned long t0 = millis();
+    while (millis() - t0 < 3000) { wdtFeed(); delay(10); }
+    displaySetBacklight(0);
+    displayFillBlack();
+    ledsOff();
+    Serial.println("[selftest] done");
+  }
+#endif
+
   if (provLoad(&s_creds) && wifiConnect(s_creds)) {
     netSetup(s_creds.host, s_creds.port);
   } else {
