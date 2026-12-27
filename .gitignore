@@ -13,3 +13,6 @@ firmware/build/
 firmware/.pio/
 # App 打包产物
 app/unpackage/
+
+# 安装包不进仓库（由用户打包后放这里供下载）
+mossd/static/admin/*.apk
