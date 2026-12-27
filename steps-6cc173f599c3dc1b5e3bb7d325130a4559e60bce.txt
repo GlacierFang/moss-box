@@ -1,0 +1,15 @@
+commit: 6cc173f599c3dc1b5e3bb7d325130a4559e60bce
+run:    https://github.com/GlacierFang/moss-box/actions/runs/52126008594
+steps:
+{
+  "collect": {
+    "outputs": {},
+    "outcome": "success",
+    "conclusion": "success"
+  },
+  "push_fwbin": {
+    "outputs": {},
+    "outcome": "success",
+    "conclusion": "success"
+  }
+}
