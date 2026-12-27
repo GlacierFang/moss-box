@@ -237,9 +237,10 @@ static void setupRoutes() {
 bool provStart(const char *apSsid) {
   s_exitReq = false;
   snprintf(s_apSsid, sizeof(s_apSsid), "%s", apSsid);
-  WiFi.disconnect(true);
-  delay(120);
-  WiFi.mode(WIFI_AP_STA);
+  // 配网期间只开 AP（不拉 STA）：避免 STA 的扫描/连接状态影响 SoftAP 广播
+  WiFi.disconnect();
+  delay(50);
+  WiFi.mode(WIFI_AP);
   // ESP32-C3 的 SoftAP 只支持信道 1 —— 显式写死，别让默认值碰上别的信道
   bool ok = false;
   for (int i = 0; i < 3 && !ok; i++) {

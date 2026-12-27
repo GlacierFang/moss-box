@@ -32,17 +32,6 @@ static inline void wdtFeed() {
   esp_task_wdt_reset();
 }
 
-// WiFi 事件：把断开原因码打出来（2=AUTH_EXPIRE 15=4-way 握手超时 201=NO_AP_FOUND 202=AUTH_FAIL …）
-static void wifiEventCb(arduino_event_id_t ev, arduino_event_info_t info) {
-  if (ev == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
-    Serial.printf("[wifi] DISCONNECTED reason=%u\n", (unsigned)info.wifi_sta_disconnected.reason);
-  } else if (ev == ARDUINO_EVENT_WIFI_STA_CONNECTED) {
-    Serial.println("[wifi] associated, waiting for IP");
-  } else if (ev == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
-    Serial.println("[wifi] got IP");
-  }
-}
-
 static bool wifiConnect(const ProvCreds &c) {
   if (c.ssid[0] == 0) return false;
   char l1[64];
@@ -57,6 +46,9 @@ static bool wifiConnect(const ProvCreds &c) {
   const int attempts = 6;
   for (int attempt = 1; attempt <= attempts; attempt++) {
     Serial.printf("[wifi] attempt %d/%d\n", attempt, attempts);
+    // 每次重试前先 disconnect，清掉上一次卡在 connecting 的 STA 状态，否则 begin 会被驱动拒掉
+    WiFi.disconnect();
+    delay(50);
     WiFi.begin(c.ssid, c.pass);
     unsigned long t0 = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - t0 < STA_CONNECT_TIMEOUT_MS) {
@@ -202,7 +194,6 @@ void setup() {
   delay(100);
   Serial.printf("\n[moss-box] fw %s\n", FW_VERSION);
   wdtInit();
-  WiFi.onEvent(wifiEventCb);
   netSetTextHandler(onCfgText);
   buttonInit(onButton);
   settingsLoad(&s_settings);
