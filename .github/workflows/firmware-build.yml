@@ -152,12 +152,17 @@ jobs:
           mkdir -p dist
           B=.pio/build/esp32-c3-devkitm-1
           # 工具链目录名随平台变（toolchain-riscv32-esp / -xtensa-esp32s3 …），
-          # 直接在 packages 下找 *-nm，别写死路径
-          TOOL="$(ls "$HOME"/.platformio/packages/toolchain-*/bin/*-elf-nm 2>/dev/null | head -1)"
-          echo "工具链前缀: ${TOOL:-（没找到）}"
-          if [ -f "$B/firmware.elf" ] && [ -n "$TOOL" ]; then
-            ${TOOL}nm -C -n --defined-only "$B/firmware.elf" > dist/firmware.symbols.txt 2>/dev/null
+          # 直接在 packages 下找 nm 全路径，别写死。
+          # ★ 注意：这里拿到的是**完整路径**，后面直接调它 —— 别再拼个 nm 后缀。
+          NM="$(ls "$HOME"/.platformio/packages/toolchain-*/bin/*-elf-nm 2>/dev/null | head -1)"
+          echo "nm: ${NM:-（没找到）}"
+          if [ -f "$B/firmware.elf" ] && [ -n "$NM" ]; then
+            "$NM" -C -n --defined-only "$B/firmware.elf" > dist/firmware.symbols.txt 2> dist/symbols.err || true
             echo "  firmware.symbols.txt  $(wc -l < dist/firmware.symbols.txt) 行" >> dist/manifest.txt
+            if [ ! -s dist/firmware.symbols.txt ]; then
+              echo "::error::符号表导出为空 —— nm 报错如下"
+              head -5 dist/symbols.err
+            fi
           else
             echo "（没有 ELF 或工具链，跳过符号表）"
           fi
@@ -278,13 +283,14 @@ jobs:
             TMPIDX=$(mktemp)
             export GIT_INDEX_FILE=$TMPIDX
             if [ -n "$BASE" ]; then git read-tree "$BASE^{tree}"; else git read-tree --empty; fi
-            for f in build.log dist/manifest.txt steps.txt dist/merge.log dist/partition-hex.txt; do
+            for f in build.log dist/manifest.txt steps.txt dist/merge.log dist/partition-hex.txt dist/symbols.err; do
               [ -f "$f" ] || continue
               case "$f" in
                 build.log) NAME="build-$SHA.log" ;;
                 dist/manifest.txt) NAME="manifest-$SHA.txt" ;;
                 dist/merge.log) NAME="merge-$SHA.log" ;;
                 dist/partition-hex.txt) NAME="partition-hex-$SHA.txt" ;;
+                dist/symbols.err) NAME="symbols-$SHA.err" ;;
                 *) NAME="steps-$SHA.txt" ;;
               esac
               BLOB=$(git hash-object -w "$f")
