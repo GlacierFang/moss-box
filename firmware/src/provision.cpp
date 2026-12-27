@@ -2,6 +2,7 @@
 #include "config.h"
 #include "button.h"
 #include "settings.h"
+#include "display.h"
 #include <Arduino.h>
 #include <string.h>
 #include <esp_task_wdt.h>
@@ -16,6 +17,7 @@ static WebServer s_http(80);
 static Preferences s_prefs;
 static volatile bool s_exitReq = false;
 static bool s_routesReady = false;
+static char s_apSsid[48];
 
 static String jsonEscape(const String &s) {
   String o;
@@ -83,24 +85,20 @@ static const char PAGE_HEAD[] PROGMEM = R"rawliteral(<!doctype html><html><head>
 <style>body{font-family:system-ui,sans-serif;background:#0F1115;color:#E8ECEF;margin:0;padding:20px}
 h1{font-size:20px;margin:0 0 6px}.card{background:#181C20;border:1px solid #2A3038;border-radius:10px;padding:16px;max-width:460px;margin:0 auto}
 label{display:block;margin-top:12px;font-size:13px;color:#8A94A0}
-input{width:100%;box-sizing:border-box;margin-top:4px;padding:9px;border-radius:7px;border:1px solid #2A3038;background:#0F1115;color:#E8ECEF;font-size:15px}
+input,select{width:100%;box-sizing:border-box;margin-top:4px;padding:9px;border-radius:7px;border:1px solid #2A3038;background:#0F1115;color:#E8ECEF;font-size:15px}
 button{width:100%;margin-top:16px;padding:11px;border:0;border-radius:8px;background:#6B9E78;color:#0F1115;font-weight:700;font-size:15px}
 .ap{display:block;text-align:left;width:100%;margin:4px 0;padding:8px;border-radius:6px;border:1px solid #2A3038;background:#12161a;color:#E8ECEF;font-size:13px}
-.tip{font-size:12px;color:#8A94A0;line-height:1.6;margin-top:10px}</style></head><body><div class="card">
+.tip{font-size:12px;color:#8A94A0;line-height:1.6;margin-top:10px}
+details{margin-top:14px;border:1px solid #2A3038;border-radius:8px;padding:8px 10px}
+summary{font-size:14px;color:#E8ECEF;cursor:pointer}</style></head><body><div class="card">
 <h1>moss-box 配网</h1>
-<div class="tip"><b>首次开机：</b><br>1) 手机连上设备热点 <b>moss-box-setup-XXXX</b>（无密码；若要求输入则填 mossbox）<br>2) 浏览器打开 <b>http://192.168.4.1</b>（本页；此时手机没有外网是正常的）<br>3) 选一个 2.4G Wi-Fi，填密码<br>4) 「服务器地址」填运行后台那台电脑的 <b>IP:端口</b>（默认已预填，不要改端口）<br>5) 点「保存并重启」→ 设备重启并自动连上后台<br><br><b>退出设置：</b>断开手机热点，或在设备上短按一下按键。<br>要改屏幕方向 / 灯珠色序 / 亮度，点下方「显示与灯珠设置」。</div>
+<div class="tip"><b>怎么用：</b><br>1) 手机连上设备热点 <b>moss-box-setup-XXXX</b>（无密码）<br>2) 浏览器打开 <b>http://192.168.4.1</b>（本页；此时手机没有外网是正常的）<br>3) 选一个 2.4G Wi-Fi，填密码；「服务器地址」是运行后台那台电脑的 <b>IP:端口</b><br>4) 要改屏幕/灯珠就展开下面那块<br>5) 点最下面「保存并重启」——<b>所有设置一次保存、一次重启</b></div>
 <form method="POST" action="/save">
 <label>附近的 Wi-Fi <a href="/scan" style="color:#6B9E78;float:right;font-size:12px">重试扫描</a></label>
 <div id="aps" class="tip">扫描中…</div>
-<label for="ssid">Wi-Fi 名称 (SSID)</label><input id="ssid" name="ssid" required>
-<label for="pass">Wi-Fi 密码（无密码留空）</label><input id="pass" name="pass" type="password">
-<label for="host">服务器地址（IP 或 IP:端口，默认端口 )rawliteral";
-static const char PAGE_TAIL[] PROGMEM = R"rawliteral(）</label>
-<input id="host" name="host" value=")rawliteral";
-static const char PAGE_TAIL2[] PROGMEM = R"rawliteral(" required>
-<button type="submit">保存并重启</button>
-<a href="/settings" style="display:block;margin-top:14px;color:#6B9E78;font-size:14px;text-align:center">显示与灯珠设置 →</a></form>
-<script>
+<label for="ssid">Wi-Fi 名称 (SSID)</label><input id="ssid" name="ssid" required value=")rawliteral";
+
+static const char PAGE_SCRIPT[] PROGMEM = R"rawliteral(<script>
 fetch('/scan').then(r=>r.json()).then(list=>{
   var box=document.getElementById('aps');
   if(!list.length){box.textContent='未发现 2.4G 热点';return;}
@@ -112,14 +110,61 @@ fetch('/scan').then(r=>r.json()).then(list=>{
 }).catch(function(){document.getElementById('aps').textContent='扫描失败';});
 </script></div></body></html>)rawliteral";
 
+static String attrEscape(const String &s) {
+  String o;
+  for (size_t i = 0; i < s.length(); i++) {
+    char ch = s[i];
+    if (ch == '&') o += "&amp;";
+    else if (ch == '"') o += "&quot;";
+    else if (ch == '<') o += "&lt;";
+    else if (ch == '>') o += "&gt;";
+    else o += ch;
+  }
+  return o;
+}
+
+// 一页一保存：Wi-Fi + 服务器 + 显示/灯珠（折叠）都在这一个表单里
 static void handleRoot() {
+  ProvCreds c;
+  provLoad(&c);
+  DevSettings s;
+  settingsLoad(&s);
+  String hostv;
+  if (c.host[0]) {
+    hostv = String(c.host);
+    if (c.port && c.port != PROV_DEFAULT_PORT) hostv += ":" + String(c.port);
+  } else {
+    hostv = String(PROV_DEFAULT_HOST) + ":" + String(PROV_DEFAULT_PORT);
+  }
   String html;
-  html.reserve(3000);
+  html.reserve(5000);
   html += FPSTR(PAGE_HEAD);
-  html += String(PROV_DEFAULT_PORT);
-  html += FPSTR(PAGE_TAIL);
-  html += String(PROV_DEFAULT_HOST) + ":" + String(PROV_DEFAULT_PORT);
-  html += FPSTR(PAGE_TAIL2);
+  html += attrEscape(String(c.ssid));
+  html += "\"><label for=\"pass\">Wi-Fi 密码（无密码留空）</label><input id=\"pass\" name=\"pass\" type=\"password\" value=\"";
+  html += attrEscape(String(c.pass));
+  html += "\"><label for=\"host\">服务器地址（IP 或 IP:端口，默认端口 " + String(PROV_DEFAULT_PORT) + "）</label><input id=\"host\" name=\"host\" value=\"";
+  html += attrEscape(hostv);
+  html += "\">";
+  html += "<details><summary>显示与灯珠（点开）</summary>";
+  html += "<label>屏幕旋转</label><select name='rot'>";
+  for (int i = 0; i < 4; i++) {
+    html += "<option value='" + String(i) + "'" + (s.rot == i ? " selected" : "") + ">" + String(i * 90) + " 度</option>";
+  }
+  html += "</select><label>屏幕反色</label><select name='inv'>";
+  html += "<option value='0'" + String(s.invert ? "" : " selected") + ">正常</option>";
+  html += "<option value='1'" + String(s.invert ? " selected" : "") + ">反色</option>";
+  html += "</select><label>屏幕色彩序</label><select name='rgb'>";
+  html += "<option value='0'" + String(s.rgbOrder ? "" : " selected") + ">RGB（正常）</option>";
+  html += "<option value='1'" + String(s.rgbOrder ? " selected" : "") + ">BGR（红蓝互换）</option>";
+  html += "</select><label>灯珠色序</label><select name='ledord'>";
+  html += "<option value='1'" + String(s.ledGrb ? " selected" : "") + ">GRB（WS2812B 常见）</option>";
+  html += "<option value='0'" + String(s.ledGrb ? "" : " selected") + ">RGB</option>";
+  html += "</select><label>灯珠亮度 " + String(s.ledBrightness) + "</label>";
+  html += "<input type='range' name='ledbrt' min='1' max='255' value='" + String(s.ledBrightness) + "'>";
+  html += "</details>";
+  html += "<button type='submit'>保存并重启</button></form>";
+  html += "<form method='POST' action='/settings/reset'><button type='submit' style='background:#5A6570'>恢复出厂设置并重启</button></form>";
+  html += FPSTR(PAGE_SCRIPT);
   s_http.send(200, "text/html", html);
 }
 
@@ -161,6 +206,19 @@ static void handleSave() {
     return;
   }
   provSave(ssid.c_str(), pass.c_str(), host.c_str(), port);
+  // 同一表单里的显示与灯珠设置
+  DevSettings ds;
+  settingsLoad(&ds);
+  ds.rot = (uint8_t)constrain(s_http.arg("rot").toInt(), 0, 3);
+  ds.invert = (s_http.arg("inv") == "1") ? 1 : 0;
+  ds.rgbOrder = (s_http.arg("rgb") == "1") ? 1 : 0;
+  ds.ledGrb = (s_http.arg("ledord") == "0") ? 0 : 1;
+  int brt = s_http.arg("ledbrt").toInt();
+  ds.ledBrightness = (uint8_t)constrain(brt > 0 ? brt : LED_BRIGHTNESS, 1, 255);
+  settingsSave(&ds);
+  char l1[64];
+  snprintf(l1, sizeof(l1), "%s", ssid.c_str());
+  displayShowStatus("SAVED", l1, hostRaw.c_str(), "rebooting...", 255);
   s_http.send(200, "text/html",
               "<meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
               "<body style='background:#0F1115;color:#E8ECEF;font-family:sans-serif;padding:24px'>"
@@ -177,62 +235,6 @@ static String okPage(const char *msg) {
   return h;
 }
 
-static String settingsPage(const DevSettings &s) {
-  String h;
-  h.reserve(4200);
-  h += "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>";
-  h += "<title>moss-box 显示与灯珠</title><style>body{font-family:system-ui,sans-serif;background:#0F1115;color:#E8ECEF;margin:0;padding:20px}";
-  h += ".card{background:#181C20;border:1px solid #2A3038;border-radius:10px;padding:16px;max-width:460px;margin:0 auto}";
-  h += ".sec{margin-top:14px;color:#E8ECEF;font-size:15px;font-weight:600}";
-  h += "select,input[type=range]{width:100%;box-sizing:border-box;margin-top:4px;padding:9px;border-radius:7px;border:1px solid #2A3038;background:#0F1115;color:#E8ECEF}";
-  h += "button{width:100%;margin-top:18px;padding:11px;border:0;border-radius:8px;background:#6B9E78;color:#0F1115;font-weight:700}";
-  h += "p{font-size:12px;color:#8A94A0;line-height:1.6}</style></head><body><div class='card'><h1>显示与灯珠设置</h1>";
-  h += "<form method='POST' action='/settings/save'>";
-  h += "<div class='sec'>屏幕旋转</div><select name='rot'>";
-  for (int i = 0; i < 4; i++) {
-    h += "<option value='" + String(i) + "'" + (s.rot == i ? " selected" : "") + ">" + String(i * 90) + " 度</option>";
-  }
-  h += "</select>";
-  h += "<div class='sec'>屏幕反色</div><select name='inv'>";
-  h += "<option value='0'" + String(s.invert ? "" : " selected") + ">正常</option>";
-  h += "<option value='1'" + String(s.invert ? " selected" : "") + ">反色</option></select>";
-  h += "<div class='sec'>屏幕色彩序</div><select name='rgb'>";
-  h += "<option value='0'" + String(s.rgbOrder ? "" : " selected") + ">RGB（正常）</option>";
-  h += "<option value='1'" + String(s.rgbOrder ? " selected" : "") + ">BGR（红蓝互换）</option></select>";
-  h += "<div class='sec'>灯珠色序</div><select name='ledord'>";
-  h += "<option value='1'" + String(s.ledGrb ? " selected" : "") + ">GRB（WS2812B 常见）</option>";
-  h += "<option value='0'" + String(s.ledGrb ? "" : " selected") + ">RGB</option></select>";
-  h += "<div class='sec'>灯珠亮度 " + String(s.ledBrightness) + "</div>";
-  h += "<input type='range' name='ledbrt' min='1' max='255' value='" + String(s.ledBrightness) + "'>";
-  h += "<button type='submit'>保存并重启</button></form>";
-  h += "<form method='POST' action='/settings/reset'><button type='submit' style='background:#5A6570'>恢复出厂设置并重启</button></form>";
-  h += "<p>设置保存在设备内部，不用重新烧固件；保存后设备自动重启生效。<br>如果画面方向/颜色不对，改这里最快。</p>";
-  h += "</div></body></html>";
-  return h;
-}
-
-static void handleSettings() {
-  DevSettings s;
-  settingsLoad(&s);
-  s_http.send(200, "text/html", settingsPage(s));
-}
-
-static void handleSettingsSave() {
-  Serial.printf("[prov] %s called\n", __func__);
-  DevSettings s;
-  settingsLoad(&s);
-  s.rot = (uint8_t)constrain(s_http.arg("rot").toInt(), 0, 3);
-  s.invert = (s_http.arg("inv") == "1") ? 1 : 0;
-  s.rgbOrder = (s_http.arg("rgb") == "1") ? 1 : 0;
-  s.ledGrb = (s_http.arg("ledord") == "0") ? 0 : 1;
-  int brt = s_http.arg("ledbrt").toInt();
-  s.ledBrightness = (uint8_t)constrain(brt > 0 ? brt : LED_BRIGHTNESS, 1, 255);
-  settingsSave(&s);
-  s_http.send(200, "text/html", okPage("已保存，设备正在重启…"));
-  delay(800);
-  ESP.restart();
-}
-
 static void handleSettingsReset() {
   Serial.printf("[prov] %s called\n", __func__);
   DevSettings s;
@@ -247,8 +249,11 @@ static void setupRoutes() {
   s_http.on("/", HTTP_GET, handleRoot);
   s_http.on("/scan", HTTP_GET, handleScan);
   s_http.on("/save", HTTP_POST, handleSave);
-  s_http.on("/settings", HTTP_GET, handleSettings);
-  s_http.on("/settings/save", HTTP_POST, handleSettingsSave);
+  // 老的 /settings 地址重定向到合并后的一页
+  s_http.on("/settings", HTTP_GET, []() {
+    s_http.sendHeader("Location", "/", true);
+    s_http.send(302, "text/plain", "");
+  });
   s_http.on("/settings/reset", HTTP_POST, handleSettingsReset);
   s_http.onNotFound([]() {
     s_http.sendHeader("Location", "http://192.168.4.1/", true);
@@ -258,6 +263,7 @@ static void setupRoutes() {
 
 bool provStart(const char *apSsid) {
   s_exitReq = false;
+  snprintf(s_apSsid, sizeof(s_apSsid), "%s", apSsid);
   WiFi.disconnect(true);
   delay(120);
   WiFi.mode(WIFI_AP_STA);
@@ -286,15 +292,21 @@ bool provStart(const char *apSsid) {
 
 void provLoop() {
   uint32_t lastReport = 0;
+  int lastClients = -1;
   while (!s_exitReq) {
     s_dns.processNextRequest();
     s_http.handleClient();
     buttonPoll();
     esp_task_wdt_reset();
-    // 每 5 秒报一次：热点是否还活着、有没有设备连上
+    // 每 5 秒报一次：热点是否还活着、有没有设备连上；变化时把 clients 数画到屏上
     if (millis() - lastReport > 5000) {
       lastReport = millis();
-      Serial.printf("[prov] AP alive stations=%d\n", (int)WiFi.softAPgetStationNum());
+      int st = (int)WiFi.softAPgetStationNum();
+      Serial.printf("[prov] AP alive stations=%d\n", st);
+      if (st != lastClients) {
+        lastClients = st;
+        displayShowProvision(s_apSsid, st);
+      }
     }
     delay(2);
   }

@@ -34,6 +34,9 @@ static inline void wdtFeed() {
 
 static bool wifiConnect(const ProvCreds &c) {
   if (c.ssid[0] == 0) return false;
+  char l1[64];
+  snprintf(l1, sizeof(l1), "%s", c.ssid);
+  displayShowStatus("Wi-Fi", l1, "connecting...", nullptr, 200);
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
   WiFi.setAutoReconnect(true);
@@ -49,9 +52,11 @@ static bool wifiConnect(const ProvCreds &c) {
   }
   if (WiFi.status() == WL_CONNECTED) {
     Serial.printf("[wifi] connected ip=%s\n", WiFi.localIP().toString().c_str());
+    displayShowStatus("Wi-Fi OK", WiFi.localIP().toString().c_str(), nullptr, nullptr, 200);
     return true;
   }
   Serial.println("[wifi] connect failed");
+  displayShowStatus("Wi-Fi FAIL", l1, "back to setup", nullptr, 200);
   return false;
 }
 
@@ -67,7 +72,7 @@ static void enterProvision() {
     Serial.printf("[prov] AP=%s\n", ap);
     // ★ 先开热点，再往屏幕上写字 —— 画屏不该挡着热点（曾经卡在这里 → 手机搜不到）
     provStart(ap);
-    displayShowProvision(ap);
+    displayShowProvision(ap, (int)WiFi.softAPgetStationNum());
     Serial.println("[prov] screen ok");
     provLoop();  // 阻塞：保存后设备重启；按键短按则返回
     displaySetBacklight(0);
@@ -120,6 +125,8 @@ static void processPendingFrame() {
   netSendText("{\"event\":\"ack\"}");
 }
 
+static void showServerConnecting();
+
 void setup() {
   Serial.begin(115200);
   delay(100);
@@ -131,28 +138,44 @@ void setup() {
   ledsInit(s_settings);
 
 #if SELFTEST_ON_BOOT
-  // 上电自检：灯带 6 颗全亮红 + 背光拉满 3 秒 —— 单独验证接线，不用等配网
+  // 上电自检：屏 = 版本 + 参数摘要 + 三色条；灯带依次 红/绿/蓝 各 1 秒
+  displayShowBoot(s_settings);
   {
-    uint8_t red[18];
-    for (int i = 0; i < 6; i++) { red[i * 3] = 255; red[i * 3 + 1] = 0; red[i * 3 + 2] = 0; }
-    displaySetBacklight(255);
-    ledsSet(red);
-    Serial.println("[selftest] leds red + backlight 255 (3s)");
-    unsigned long t0 = millis();
-    while (millis() - t0 < 3000) { wdtFeed(); delay(10); }
-    displaySetBacklight(0);
-    displayFillBlack();
-    ledsOff();
-    Serial.println("[selftest] done");
+    const uint8_t cols[3][3] = {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}};
+    const char *names[3] = {"red", "green", "blue"};
+    for (int c = 0; c < 3; c++) {
+      uint8_t rgb[18];
+      for (int i = 0; i < 6; i++) {
+        rgb[i * 3] = cols[c][0];
+        rgb[i * 3 + 1] = cols[c][1];
+        rgb[i * 3 + 2] = cols[c][2];
+      }
+      ledsSet(rgb);
+      Serial.printf("[selftest] leds %s\n", names[c]);
+      unsigned long t0 = millis();
+      while (millis() - t0 < 1000) { wdtFeed(); delay(10); }
+    }
   }
+  displaySetBacklight(0);
+  displayFillBlack();
+  ledsOff();
+  Serial.println("[selftest] done");
 #endif
 
   if (provLoad(&s_creds) && wifiConnect(s_creds)) {
     netSetup(s_creds.host, s_creds.port);
+    showServerConnecting();
   } else {
     enterProvision();
     netSetup(s_creds.host, s_creds.port);
+    showServerConnecting();
   }
+}
+
+static void showServerConnecting() {
+  char l2[96];
+  snprintf(l2, sizeof(l2), "%s:%u", s_creds.host, (unsigned)s_creds.port);
+  displayShowStatus("server", l2, "connecting...", nullptr, 200);
 }
 
 void loop() {
@@ -160,5 +183,12 @@ void loop() {
   buttonPoll();
   netMaintain();
   processPendingFrame();
+  static bool s_srvUp = false;
+  bool up = netConnected();
+  if (up != s_srvUp) {
+    s_srvUp = up;
+    if (up) displayShowStatus("server OK", "waiting for frames", nullptr, nullptr, 200);
+    else showServerConnecting();
+  }
   delay(1);
 }

@@ -72,11 +72,9 @@ void displayInit(const DevSettings &s) {
   tft.setRotation(s.rot);
   tft.setBrightness(0);
   tft.fillScreen(TFT_BLACK);
-  // 开机先画一行版本号：背光一亮就能确认屏和总线是通的
   tft.setTextDatum(middle_center);
   tft.setFont(&fonts::Font0);
-  tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  tft.drawString("moss-box " FW_VERSION, tft.width() / 2, tft.height() / 2);
+  tft.setTextSize(1);
 }
 
 void displayFillBlack() {
@@ -92,18 +90,45 @@ void displayShowJpeg(const uint8_t *data, size_t len) {
   tft.drawJpg(data, len, 0, 0);
 }
 
-void displayShowProvision(const char *apSsid) {
-  tft.setBrightness(200);
+// 统一的“状态屏”：标题 + 最多三行说明，黑底
+void displayShowStatus(const char *title, const char *l1, const char *l2, const char *l3, uint8_t backlight) {
+  tft.setBrightness(backlight);
   tft.fillScreen(TFT_BLACK);
   tft.setTextDatum(middle_center);
   tft.setFont(&fonts::Font0);
   tft.setTextSize(1);
+  int cx = tft.width() / 2;
   tft.setTextColor(TFT_CYAN, TFT_BLACK);
-  tft.drawString("moss-box Wi-Fi setup", 160, 70);
+  if (title && *title) tft.drawString(title, cx, 30);
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  tft.drawString(String("AP: ") + apSsid, 160, 105);
-  tft.setTextColor(TFT_YELLOW, TFT_BLACK);
-  tft.drawString("http://192.168.4.1", 160, 135);
+  if (l1 && *l1) tft.drawString(l1, cx, 70);
+  if (l2 && *l2) tft.drawString(l2, cx, 100);
+  if (l3 && *l3) tft.drawString(l3, cx, 130);
+}
+
+void displayShowBoot(const DevSettings &s) {
+  char p1[48], p2[64], p3[48];
+  snprintf(p1, sizeof(p1), "fw %s", FW_VERSION);
+  snprintf(p2, sizeof(p2), "rot=%d inv=%d rgb=%d", (int)s.rot, (int)s.invert, (int)s.rgbOrder);
+  snprintf(p3, sizeof(p3), "led=%s brt=%d", s.ledGrb ? "GRB" : "RGB", (int)s.ledBrightness);
+  displayShowStatus("moss-box selftest", p1, p2, p3, 255);
+  // 三色条：反色 / 色彩序 一眼可见（红蓝对调 = BGR 开着）
+  int w = tft.width(), h = tft.height();
+  int bw = w / 3, y0 = h - 46;
+  tft.fillRect(0, y0, bw, 40, TFT_RED);
+  tft.fillRect(bw, y0, bw, 40, TFT_GREEN);
+  tft.fillRect(bw * 2, y0, bw, 40, TFT_BLUE);
+  tft.setTextColor(TFT_BLACK, TFT_WHITE);
+  tft.drawString("R", bw / 2, y0 + 20);
+  tft.drawString("G", bw + bw / 2, y0 + 20);
+  tft.drawString("B", bw * 2 + bw / 2, y0 + 20);
+}
+
+void displayShowProvision(const char *apSsid, int clients) {
+  char l1[64], l3[48];
+  snprintf(l1, sizeof(l1), "AP: %s", apSsid);
+  snprintf(l3, sizeof(l3), "clients: %d", clients);
+  displayShowStatus("moss-box Wi-Fi setup", l1, "http://192.168.4.1", l3, 200);
   tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-  tft.drawString("short press button to exit", 160, 170);
+  tft.drawString("short press button to exit", tft.width() / 2, 175);
 }
