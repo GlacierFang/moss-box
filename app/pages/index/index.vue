@@ -3,7 +3,7 @@
     <view class="hd" :style="{ paddingTop: statusBarH + 18 + 'px' }">
       <view class="hd-l">
         <view class="ttl">景盒</view>
-        <view class="sub">灯光编排 · 作息与地区</view>
+        <view class="sub">播放 · 灯光编排 · 作息与地区</view>
       </view>
       <view class="hd-r">
         <view class="dot" :class="online ? 'on' : 'off'"></view>
@@ -12,6 +12,16 @@
     </view>
 
     <view v-if="err" class="errcard">{{ err }}</view>
+
+    <!-- 播放模式：实时天气 / 自定义视频 -->
+    <view class="card">
+      <view class="cap">播放 <text class="cap-v">{{ playLabel }}</text></view>
+      <view class="row">
+        <view class="btn" :class="{ ghost: mode !== 'weather' }" @tap="switchWeather">实时天气</view>
+        <view class="btn" style="margin-left:14rpx" :class="{ ghost: !customs.length }" @tap="nextCustom">自定义：下一个 ▸</view>
+      </view>
+      <view v-if="!customs.length" class="hint">还没有自定义视频（到后台「素材库」上传）</view>
+    </view>
 
     <!-- 灯光编排 -->
     <view class="card">
@@ -164,6 +174,10 @@ export default {
       statusBarH: 0,
       online: false,
       muted: false,
+      mode: 'weather',
+      customIndex: 0,
+      playName: '',
+      customs: [],
       err: '',
       roleTypes: [
         { k: 'white', t: '白光' },
@@ -222,6 +236,10 @@ export default {
     },
     colorTitle() {
       return this.colorTarget === 'white' ? '白光主灯颜色' : ('灯珠 ' + this.colorIdx + ' 颜色')
+    },
+    playLabel() {
+      const nm = this.playName || ''
+      return (this.mode === 'custom' ? '自定义' : '实时天气') + (nm ? ' · ' + nm : '')
     }
   },
   methods: {
@@ -236,6 +254,7 @@ export default {
     loadConfig() {
       api.call('/api/config').then((r) => {
         const cfg = (r && r.config) || {}
+        this.customs = ((cfg.media || {}).custom) || []
         const lp = cfg.lamps || {}
         const roles = lp.roles || []
         const next = []
@@ -280,6 +299,11 @@ export default {
       api.call('/api/state').then((s) => {
         this.online = !!(s && s.devices)
         this.muted = !!(s && s.muted)
+        if (s) {
+          this.mode = s.mode || 'weather'
+          this.customIndex = Number(s.custom_index) || 0
+          this.playName = s.play_name || ''
+        }
         if (s && s.cfg_rev != null) {
           if (this.rev === null) this.rev = s.cfg_rev
           else if (s.cfg_rev !== this.rev && !this.colorOpen) {
@@ -451,6 +475,24 @@ export default {
       const next = !this.muted
       api.call('/api/runtime', { method: 'POST', data: { muted: next } }).then(() => {
         this.muted = next
+      }).catch(() => {
+        uni.showToast({ title: '操作失败', icon: 'none' })
+      })
+    },
+    switchWeather() {
+      api.call('/api/runtime', { method: 'POST', data: { mode: 'weather' } }).then(() => {
+        this.poll()
+      }).catch(() => {
+        uni.showToast({ title: '操作失败', icon: 'none' })
+      })
+    },
+    nextCustom() {
+      const n = this.customs.length
+      if (!n) { uni.showToast({ title: '还没有自定义视频', icon: 'none' }); return }
+      const cur = this.mode === 'custom' ? (this.customIndex || 0) : -1
+      const idx = (cur + 1) % n
+      api.call('/api/runtime', { method: 'POST', data: { mode: 'custom', custom_index: idx } }).then(() => {
+        this.poll()
       }).catch(() => {
         uni.showToast({ title: '操作失败', icon: 'none' })
       })
