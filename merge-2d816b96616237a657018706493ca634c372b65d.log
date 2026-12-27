@@ -1,0 +1,8 @@
+分区表里的 app 分区: app0  偏移 0x10000  大小 0x140000
+分区表里的 app 分区: app1  偏移 0x150000  大小 0x140000
+bootloader 镜像头 flash 参数: DIO @ 80MHz / 4MB
+app       镜像头 flash 参数: DIO @ 80MHz / 4MB
+flash 参数: keep（不碰构建产物自带的值）
+app0 偏移（从 .pio/build/esp32-c3-devkitm-1/partitions.bin 解析）: 0x10000
+整包: dist/merged-firmware.bin  1292416 字节
+烧录参数: /home/runner/work/moss-box/moss-box/firmware/dist/flash_args.txt
