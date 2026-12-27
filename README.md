@@ -160,7 +160,7 @@ moss-box/
 │   │   ├── display.*      # LovyanGFX ST7789 + 背光 PWM
 │   │   ├── leds.*         # WS2812 ×6（按变化刷新）
 │   │   ├── button.*       # 消抖 + 单击/双击/长按/长按 5s
-│   │   ├── provision.*    # SoftAP 配网页 + DNS 劫持 + /settings 设置页
+│   │   ├── provision.*    # SoftAP 配网页（一页一保存：Wi-Fi + 显示/灯珠）+ DNS 劫持
 │   │   ├── net.*          # WebSocket 收发、忙时丢帧、握手
 │   │   └── main.cpp       # 上电流程、看门狗、主循环
 │   └── platformio.ini
