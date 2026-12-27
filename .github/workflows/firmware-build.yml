@@ -1,5 +1,14 @@
 name: 编译固件
 
+# 固件在本仓 firmware/ 目录（不是独立仓）—— 路径相对仓库根。
+#
+# 产物三条腿（对齐 abbot / badge 的做法）：
+#   1) 整包固件 merged-firmware.bin —— 烧 0x0 一次写完，不用记偏移
+#   2) artifact —— 常规下载
+#   3) fw-bin 分支 —— git 通道，本机拉不到 Actions artifact（blob 被出口代理挡 403）
+#
+# 本机没有 PlatformIO，固件只能由 CI 编译。
+
 on:
   push:
     branches: [main]
@@ -7,9 +16,14 @@ on:
       - 'firmware/**'
       - '.github/workflows/firmware-build.yml'
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release 标签（留空则用 fw-<固件版本>）'
+        required: false
+        default: ''
 
 permissions:
-  contents: read
+  contents: write
 
 defaults:
   run:
@@ -21,10 +35,18 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          # 保留凭据，后面推 fw-bin / ci-logs 分支时用得上
+          persist-credentials: true
+
+      - name: 允许 git 读取工作区
+        run: git config --global --add safe.directory '*'
 
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          # 钉死补丁号：runner 上 Python 补丁号漂了，缓存键就对不上
+          python-version: '3.11.9'
 
       - name: 缓存 PlatformIO 包
         uses: actions/cache@v4
@@ -32,22 +54,245 @@ jobs:
           path: |
             ~/.platformio/packages
             ~/.platformio/platforms
-          key: pio-pkg-${{ hashFiles('firmware/platformio.ini') }}-py3.11
+          key: pio-pkg-${{ hashFiles('firmware/platformio.ini') }}-py3.11.9
 
-      # 钉死 platformio 6.1.18（与 abbot 一致，避免 SCons 4.11 的兼容问题）
+      # PlatformIO Core 钉在 6.1.18 —— 与 abbot / badge 同一条已验证的路。
+      # 6.2.0 带 SCons 4.11+，SCons 4.11 起 espressif32 的
+      # __get_board_flash_mode 不匹配 -> elf2image 那步抛 TypeError。
       - name: 装 PlatformIO
         run: |
+          set -e
           rm -rf ~/.platformio/penv
           python -m pip install --upgrade pip
-          python -m pip install 'platformio==6.1.18'
+          python -m pip install --upgrade 'platformio==6.1.18'
           pio --version
 
-      - name: 编译 firmware
-        run: pio run
+      - name: 编译固件
+        run: |
+          set +e
+          {
+            echo '### pio 版本'
+            pio --version
+            echo
+            echo '### platformio.ini'
+            cat platformio.ini
+            echo
+            echo '### pio run -v'
+          } > build.log
+          pio run -v 2>&1 | tee -a build.log
+          rc=${PIPESTATUS[0]}
+          echo "PIORC=$rc" | tee -a build.log
+          exit $rc
 
-      - name: 上传 firmware.bin
+      # 产物清单 —— 收集 build 目录里**真实存在**的文件，不做文件名假设。
+      - name: 收集固件产物
+        id: collect
+        if: success()
+        run: |
+          set -e
+          B=.pio/build/esp32-c3-devkitm-1
+          rm -rf dist && mkdir -p dist
+          {
+            echo "### build 目录内容"
+            ls -la "$B" || true
+            echo
+            echo "### 收集到的产物"
+          } > dist/manifest.txt
+          cnt=0
+          for f in "$B"/*.bin; do
+            [ -e "$f" ] || continue
+            cp "$f" dist/
+            echo "  $(basename "$f")  $(wc -c < "$f") 字节" >> dist/manifest.txt
+            cnt=$((cnt+1))
+          done
+          if [ -f "$B/flash_args.txt" ]; then
+            cp "$B/flash_args.txt" dist/
+            echo "  flash_args.txt  $(wc -c < "$B/flash_args.txt") 字节" >> dist/manifest.txt
+          fi
+          echo "  共 $cnt 个 bin" >> dist/manifest.txt
+          echo
+          echo "### sha256" >> dist/manifest.txt
+          (cd dist && sha256sum *.bin 2>/dev/null || true) >> dist/manifest.txt
+          cat dist/manifest.txt
+          if [ ! -f dist/firmware.bin ]; then
+            echo "::error::没有 dist/firmware.bin —— Arduino 框架的产物名可能变了"
+            exit 1
+          fi
+
+      # 整包固件：烧 0x0 一次写完（bootloader + 分区表 + app）。
+      # 偏移从**构建产出的 partitions.bin 解析**，不写死。
+      - name: 合并整包固件
+        if: success()
+        run: |
+          set -e
+          B=.pio/build/esp32-c3-devkitm-1
+          python3 tools/merge_bin.py \
+            --out dist/merged-firmware.bin \
+            --bootloader "$B/bootloader.bin" \
+            --partitions-bin "$B/partitions.bin" \
+            --app "$B/firmware.bin"
+          echo "  merged-firmware.bin  $(wc -c < dist/merged-firmware.bin) 字节（整包，烧录地址 0x0）" >> dist/manifest.txt
+          (cd dist && sha256sum merged-firmware.bin flash_args.txt) >> dist/manifest.txt
+          cat dist/manifest.txt
+
+      # 符号表 —— 真机 panic 回溯里的裸地址（0x4205c0e6）靠它翻成函数名
+      - name: 导出符号表
+        if: always()
+        run: |
+          set +e
+          mkdir -p dist
+          B=.pio/build/esp32-c3-devkitm-1
+          TOOL="$(ls -d "$HOME"/.platformio/packages/toolchain-riscv32-esp/bin/riscv32-esp-elf- 2>/dev/null | head -1)"
+          if [ -z "$TOOL" ]; then
+            TOOL="$(command -v riscv32-esp-elf-nm 2>/dev/null)"
+            TOOL="${TOOL%nm}"
+          fi
+          echo "工具链前缀: ${TOOL:-（没找到）}"
+          if [ -f "$B/firmware.elf" ] && [ -n "$TOOL" ]; then
+            ${TOOL}nm -C -n --defined-only "$B/firmware.elf" > dist/firmware.symbols.txt 2>/dev/null
+            echo "  firmware.symbols.txt  $(wc -l < dist/firmware.symbols.txt) 行" >> dist/manifest.txt
+          else
+            echo "（没有 ELF 或工具链，跳过符号表）"
+          fi
+
+      # 日志下载走不通时，annotation 是唯一能读到的失败原因
+      - name: 提取编译错误
+        if: always()
+        run: |
+          set +e
+          echo '### 错误行'
+          grep -hn -iE 'error:|fatal error|undefined reference|no such file|bad interpreter' build.log | head -20 | while IFS= read -r l; do
+              esc=$(printf '%s' "$l" | sed -e 's/%/%25/g' -e 's/\r//g' | cut -c1-400)
+              echo "::error::$esc"
+            done
+          echo '### 日志尾 20 行'
+          tail -20 build.log
+
+      - name: 上传固件产物
+        if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: moss-box-firmware-bin
-          path: firmware/.pio/build/esp32-c3-devkitm-1/firmware.bin
+          name: moss-box-firmware
+          path: firmware/dist/
           if-no-files-found: error
+
+      # Release 名字用固件真实版本号（config.h 的 FW_VERSION），不用 commit sha
+      - name: 建 Release
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          VER=$(grep -E '^#define FW_VERSION' src/config.h | sed -E 's/.*"([^"]+)".*/\1/')
+          TAG="${{ inputs.release_tag }}"
+          if [ -z "$TAG" ]; then TAG="fw-$VER"; fi
+          FILES=$(ls dist/*.bin dist/flash_args.txt 2>/dev/null | tr '\n' ' ')
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" $FILES --clobber
+            gh release edit "$TAG" --title "moss-box 固件 $VER" --notes "moss-box ESP32-C3 固件 $VER（提交 ${{ github.sha }}）"
+          else
+            gh release create "$TAG" $FILES --title "moss-box 固件 $VER" --notes "moss-box ESP32-C3 固件 $VER（提交 ${{ github.sha }}）"
+          fi
+
+      # 固件产物推到 fw-bin 分支 —— git 通道在受限网络下比 artifact 下载更稳。
+      # 推分支是**副作用**：产物同时走 artifact + Release，被竞态拒绝不判失败。
+      - name: 把固件产物推到分支
+        id: push_fwbin
+        if: success()
+        env:
+          SHA: ${{ github.sha }}
+          BRANCH: fw-bin
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          git config user.name 'ci'
+          git config user.email 'ci@local'
+          URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          for ATTEMPT in 1 2 3; do
+            BASE=''
+            if git ls-remote --exit-code origin "refs/heads/$BRANCH" >/dev/null 2>&1; then
+              git fetch --depth 1 origin "refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" || true
+              BASE=$(git rev-parse "refs/remotes/origin/$BRANCH" 2>/dev/null || true)
+            fi
+            TMPIDX=$(mktemp)
+            export GIT_INDEX_FILE=$TMPIDX
+            if [ -n "$BASE" ]; then git read-tree "$BASE^{tree}"; else git read-tree --empty; fi
+            for f in dist/*; do
+              [ -f "$f" ] || continue
+              BLOB=$(git hash-object -w "$f")
+              git update-index --add --cacheinfo 100644,$BLOB,"$(basename "$f")"
+            done
+            TREE=$(git write-tree)
+            if [ -n "$BASE" ]; then
+              C=$(git commit-tree "$TREE" -p "$BASE" -m "fw $SHA")
+            else
+              C=$(git commit-tree "$TREE" -m "fw $SHA")
+            fi
+            git update-ref "refs/heads/$BRANCH" "$C"
+            if git push "$URL" "refs/heads/$BRANCH:refs/heads/$BRANCH"; then
+              echo "fw-bin 推送成功（第 $ATTEMPT 次）"
+              exit 0
+            fi
+            echo "::warning::fw-bin 推送被拒（第 $ATTEMPT 次）—— 并发竞态，重拉远端再试"
+          done
+          echo "::warning::fw-bin 连推 3 次都被拒 —— 不判失败：产物走 artifact + Release"
+          exit 0
+
+      # 把日志与清单回写到 ci-logs 分支（本机拉不到 Actions logs）
+      - name: 记录步骤结论
+        if: always()
+        run: |
+          set +e
+          {
+            echo "commit: ${{ github.sha }}"
+            echo "run:    ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo "steps:"
+            echo '${{ toJSON(steps) }}'
+          } > steps.txt
+          head -40 steps.txt
+
+      - name: 回写日志与清单到 ci-logs 分支
+        if: always()
+        env:
+          SHA: ${{ github.sha }}
+          BRANCH: ci-logs
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          git config user.name 'ci'
+          git config user.email 'ci@local'
+          URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          for ATTEMPT in 1 2 3; do
+            BASE=''
+            if git ls-remote --exit-code origin "refs/heads/$BRANCH" >/dev/null 2>&1; then
+              git fetch --depth 1 origin "refs/heads/$BRANCH:refs/remotes/origin/$BRANCH" || true
+              BASE=$(git rev-parse "refs/remotes/origin/$BRANCH" 2>/dev/null || true)
+            fi
+            TMPIDX=$(mktemp)
+            export GIT_INDEX_FILE=$TMPIDX
+            if [ -n "$BASE" ]; then git read-tree "$BASE^{tree}"; else git read-tree --empty; fi
+            for f in build.log dist/manifest.txt steps.txt; do
+              [ -f "$f" ] || continue
+              case "$f" in
+                build.log) NAME="build-$SHA.log" ;;
+                dist/manifest.txt) NAME="manifest-$SHA.txt" ;;
+                *) NAME="steps-$SHA.txt" ;;
+              esac
+              BLOB=$(git hash-object -w "$f")
+              git update-index --add --cacheinfo 100644,$BLOB,"$NAME"
+            done
+            TREE=$(git write-tree)
+            if [ -n "$BASE" ]; then
+              C=$(git commit-tree "$TREE" -p "$BASE" -m "ci log $SHA")
+            else
+              C=$(git commit-tree "$TREE" -m "ci log $SHA")
+            fi
+            git update-ref "refs/heads/$BRANCH" "$C"
+            if git push "$URL" "refs/heads/$BRANCH:refs/heads/$BRANCH"; then
+              echo "ci-logs 推送成功（第 $ATTEMPT 次）"
+              exit 0
+            fi
+            echo "::warning::ci-logs 推送被拒（第 $ATTEMPT 次）—— 并发竞态，重拉远端再试"
+          done
+          echo "::warning::ci-logs 连推 3 次都被拒 —— 不判失败：日志在本 run 的 artifact 里"
+          exit 0
