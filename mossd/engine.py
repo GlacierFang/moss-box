@@ -70,7 +70,7 @@ class Engine:
                 it = items[idx]
                 return f"custom:{it['id']}", it
         cache = self.cfg.get("weather_cache") or {}
-        cat = weather.wmo_category(cache.get("code"))
+        cat = cache.get("cat") or weather.wmo_category(cache.get("code"))
         period = weather.current_period(cache, now)
         return self._pick_slot(cat, period)
 
@@ -243,7 +243,7 @@ class Engine:
         now = now or datetime.now(weather.TZ_CN).replace(tzinfo=None)
         key, item = self.selection(now)
         cache = self.cfg.get("weather_cache") or {}
-        cat = weather.wmo_category(cache.get("code"))
+        cat = cache.get("cat") or weather.wmo_category(cache.get("code"))
         period = weather.current_period(cache, now)
         lp = self.cfg["lamps"]
         backlight, lamps = self.compute_lamps(b"", now)
@@ -361,7 +361,7 @@ class Engine:
                     loc = self.cfg["location"]
                     data = await asyncio.to_thread(
                         weather.fetch_forecast, loc.get("lat"), loc.get("lon"),
-                        loc.get("timezone") or "Asia/Shanghai")
+                        loc.get("timezone") or "Asia/Shanghai", loc.get("name"))
                     self.cfg["weather_cache"] = data
                     self.save_cfg()
                     log.info("weather refreshed: code=%s", data.get("code"))

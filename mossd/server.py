@@ -166,7 +166,7 @@ def make_routes(engine: Engine):
         try:
             data = await __import__("asyncio").to_thread(
                 weather.fetch_forecast, loc.get("lat"), loc.get("lon"),
-                loc.get("timezone") or "Asia/Shanghai")
+                loc.get("timezone") or "Asia/Shanghai", loc.get("name"))
         except Exception as e:
             return _json_err("天气刷新失败: %s" % e, 502)
         engine.cfg["weather_cache"] = data
