@@ -134,6 +134,17 @@ def make_routes(engine: Engine):
                 if lo2 not in ("GRB", "RGB"):
                     return _json_err("device.led_order 只能是 GRB 或 RGB")
                 dd["led_order"] = lo2
+            if "proxy_q" in dv:
+                # 代理帧质量：0=关（用原帧）；越小 → 字节越少 → 设备解码越快 → 实际出画越高
+                try:
+                    dd["proxy_q"] = max(0, min(95, int(dv["proxy_q"])))
+                except (TypeError, ValueError):
+                    return _json_err("device.proxy_q 必须是 0-95 的整数")
+            if "proxy_blur" in dv:
+                try:
+                    dd["proxy_blur"] = max(0.0, min(1.0, float(dv["proxy_blur"])))
+                except (TypeError, ValueError):
+                    return _json_err("device.proxy_blur 必须是 0-1 的小数")
         if "weather" in body and isinstance(body["weather"], dict):
             if "refresh_min" in body["weather"]:
                 cfg["weather"]["refresh_min"] = max(1, int(body["weather"]["refresh_min"]))

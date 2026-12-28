@@ -213,12 +213,14 @@ function renderDevice() {
   el('dv-ledord').value = (d.led_order || 'GRB').toUpperCase() === 'RGB' ? 'RGB' : 'GRB';
   el('dv-ledbrt').value = (d.led_brightness == null ? 200 : d.led_brightness);
   el('dv-ledbrt-out').textContent = el('dv-ledbrt').value;
+  el('dv-proxy').value = String(d.proxy_q == null ? 10 : d.proxy_q);
 }
 el('dv-ledbrt').oninput = function () { el('dv-ledbrt-out').textContent = el('dv-ledbrt').value; };
 el('dv-save').onclick = async function () {
   var res = await jpost(API + '/config', {device: {
     rot: Number(el('dv-rot').value), invert: Number(el('dv-inv').value), rgb_order: Number(el('dv-rgb').value),
-    led_order: el('dv-ledord').value, led_brightness: Number(el('dv-ledbrt').value)
+    led_order: el('dv-ledord').value, led_brightness: Number(el('dv-ledbrt').value),
+    proxy_q: Number(el('dv-proxy').value)
   }}, 'PUT');
   if (!res.ok) { alert(res.error || '保存失败'); return; }
   S.cfg = res.config;

@@ -166,6 +166,16 @@
       灯珠亮度 <input id="dv-ledbrt" type="range" min="1" max="255" step="1"><span id="dv-ledbrt-out"></span>
       <button id="dv-save">保存并下发</button>
     </div>
+    <div class="row">
+      设备画面质量 <select id="dv-proxy">
+        <option value="0">原帧（最清晰，出画慢）</option>
+        <option value="5">很低（出画最快）</option>
+        <option value="10">低（默认，出画快）</option>
+        <option value="20">中</option>
+        <option value="30">较高</option>
+      </select>
+    </div>
+    <p class="hint">画质越低 → 每帧字节越少 → 设备解码越快 → <b>实际出画越高</b>；后台预览始终是原帧，不受影响。此项立即生效，不用重启。</p>
     <p class="hint">这些是面板/灯带的校准参数，保存在后台，设备一连上就会收到并<b>立即生效</b>（不用重启、不用进配网）。改旋转/颜色后画面上那帧可能瞬间歪一下，下一帧就正了。</p>
   </div>
   <div class="card">
@@ -181,6 +191,6 @@
 </section>
 </main>
 <div id="toast" class="toast hidden"></div>
-<script src="static/app.js?v=13"></script>
+<script src="static/app.js?v=14"></script>
 </body>
 </html>
