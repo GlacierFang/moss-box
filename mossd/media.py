@@ -136,6 +136,43 @@ def frame_bytes(media_id, idx):
     return p.read_bytes()
 
 
+def proxy_bytes(media_id, idx, q=0, blur=0.0):
+    """代理帧：把原帧用低质量（可选低通模糊）重编码，设备端 JPEG 解码更快 → 实际出画更高。
+
+    q=0 表示不代理（返回原帧）。结果缓存在 media/<id>/proxy_q<q>[_b<blur>]/ 下，只生成一次。
+    """
+    if not q:
+        return frame_bytes(media_id, idx)
+    src = media_dir(media_id) / "frames" / f"frame_{idx + 1:05d}.jpg"
+    if not src.exists():
+        return None
+    tag = f"proxy_q{int(q)}" + (f"_b{str(blur).replace('.', '')}" if blur else "")
+    dst_dir = media_dir(media_id) / tag
+    dst = dst_dir / src.name
+    if dst.exists():
+        try:
+            return dst.read_bytes()
+        except OSError:
+            pass
+    try:
+        from PIL import Image
+        img = Image.open(src).convert("RGB")
+        if blur > 0:
+            w, h = img.size
+            small = img.resize((max(1, int(w * blur)), max(1, int(h * blur))), Image.BILINEAR)
+            img = small.resize((w, h), Image.BILINEAR)
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=int(q))
+        data = buf.getvalue()
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        tmp = dst.with_suffix(".tmp")
+        tmp.write_bytes(data)
+        tmp.replace(dst)
+        return data
+    except Exception:
+        return frame_bytes(media_id, idx)
+
+
 def set_loop_order(media_id, loop):
     """仅记录在 meta（帧序列本身不变，顺序由播放引擎决定）。"""
     p = media_dir(media_id) / "meta.json"

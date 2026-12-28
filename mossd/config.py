@@ -37,6 +37,10 @@ DEFAULTS = {
         "rgb_order": 0,      # 0=RGB 1=BGR（红蓝互换）
         "led_order": "GRB",  # 灯珠色序 GRB / RGB
         "led_brightness": 200,
+        # 发给设备的帧用低质量 JPEG 重编码（代理帧）：字节减半 → 丢包链路更稳、解码更快 → 实际出画更高。
+        # 0 = 关闭（用原帧）。后台预览始终用原帧。
+        "proxy_q": 10,
+        "proxy_blur": 0,
     },
     "media": {
         "fps": 15,       # 输出帧率（后台可调）；素材内容帧率见 media.CONTENT_FPS

@@ -331,7 +331,14 @@ def create_app(engine: Engine):
                     engine.ready[ws] = True
                     st = engine.device_state.setdefault(ws, {})
                     st["acks"] = st.get("acks", 0) + 1
-                    st["last_ack"] = time.time()
+                    now = time.time()
+                    st["last_ack"] = now
+                    engine.last_ack_ts = now
+                    sent = st.get("sent_at") or 0
+                    if sent:
+                        rtt = int((now - sent) * 1000)
+                        st["rtt_ms"] = rtt
+                        st["rtt_avg"] = int(0.7 * (st.get("rtt_avg") or rtt) + 0.3 * rtt)
                     continue
                 if msg.get("event") == "button":
                     action = msg.get("action")

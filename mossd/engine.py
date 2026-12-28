@@ -44,6 +44,7 @@ class Engine:
         self.ready = {}       # ws -> 是否可以再发一帧（设备 ack 放行）
         self.sent_at = {}     # ws -> 上次发送时间
         self.dropped = 0      # 因设备未 ack 而丢弃的帧数
+        self._last_send_at = 0.0  # 上次发送时刻（fps 限速用）
         self.device_state = {}  # ws -> {"fw": str|None, "acks": int, "frames": int, "last_ack": ts}
 
     # ---------- 选片 ----------
@@ -183,8 +184,22 @@ class Engine:
         backlight, lamps = self.compute_lamps(z, now)
         header = bytes([backlight]) + b"".join(bytes(c) for c in lamps)
         self.last_header = header
-        self.last_jpeg = jpeg
+        self.last_jpeg = jpeg   # 后台预览用原帧（清晰）
         self.last_tick = ts
+        # 发给设备的可用代理帧（低质量 → 设备解码快 → 实际出画高）；后台预览仍是原帧
+        dev = self.cfg.get("device") or {}
+        try:
+            pq = int(dev.get("proxy_q") or 0)
+        except (TypeError, ValueError):
+            pq = 0
+        if pq:
+            try:
+                pblur = float(dev.get("proxy_blur") or 0)
+            except (TypeError, ValueError):
+                pblur = 0
+            pj = media.proxy_bytes(mid, fidx, pq, pblur)
+            if pj:
+                jpeg = pj
         return header, jpeg
 
     def header_only(self, now=None):
@@ -227,6 +242,8 @@ class Engine:
                 "acks": acks,
                 "frames": st.get("frames", 0),
                 "ack_ok": bool(acks) and (now - last_ack) < 10.0,
+                "rtt_ms": st.get("rtt_ms", 0),
+                "rtt_avg": st.get("rtt_avg", 0),
             })
         return out
 
@@ -269,6 +286,8 @@ class Engine:
             "last_tick": self.last_tick,
             "fps": self.out_fps(),
             "dropped": self.dropped,
+            "last_gap_ms": getattr(self, "last_gap_ms", 0),
+            "last_cycle_ms": getattr(self, "last_cycle_ms", 0),
             "device_list": self.device_list(),
             "has_frame": self.last_jpeg is not None,
             "frame_bytes": len(self.last_jpeg or b""),
@@ -282,6 +301,21 @@ class Engine:
             fps = 15.0
         return max(1.0, min(30.0, fps))
 
+    async def _pace(self, interval):
+        """等到「设备已 ack 就绪」且「没超频」再发下一帧。
+
+        旧逻辑是发完固定 sleep(1/fps)，完全不看设备 ack → 每次白白多等 66ms。
+        现在改成事件驱动：ack 一到就立刻发下一帧（仍受 fps 上限约束）。
+        """
+        while True:
+            if not self.devices:
+                return
+            now = time.time()
+            ready = any(self.ready.get(ws, True) for ws in self.devices)
+            if ready and (now - self._last_send_at) >= interval:
+                return
+            await asyncio.sleep(0.003)
+
     async def broadcast_loop(self):
         while True:
             try:
@@ -290,6 +324,10 @@ class Engine:
                     # 没有设备：不推流，但低频刷新一下“当前画面”（后台预览要用），省 CPU
                     self.tick()
                     await asyncio.sleep(0.5)
+                    continue
+                # 等设备就绪（ack 到了）再取帧发送：帧永远是“当下的”，不排队、不撕裂
+                await self._pace(1.0 / fps)
+                if not self.devices:
                     continue
                 header, jpeg = self.tick()
                 if jpeg is not None and self.devices:
@@ -312,6 +350,14 @@ class Engine:
                             self.sent_at[ws] = now
                             st = self.device_state.setdefault(ws, {})
                             st["frames"] = st.get("frames", 0) + 1
+                            st["sent_at"] = now
+                            self._last_send_at = now
+                            # 诊断：ack→下一帧发出的间隙、上一帧发出→本帧发出的周期
+                            la = getattr(self, "last_ack_ts", 0.0)
+                            self.last_gap_ms = int((now - la) * 1000) if la else 0
+                            ps = getattr(self, "_prev_send_ts", 0.0)
+                            self.last_cycle_ms = int((now - ps) * 1000) if ps else 0
+                            self._prev_send_ts = now
                         except Exception:
                             dead.append(ws)
                     for ws in dead:
