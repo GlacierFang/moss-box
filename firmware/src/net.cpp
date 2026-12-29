@@ -23,6 +23,14 @@ void netSetTextHandler(void (*cb)(const char *)) { s_textCb = cb; }
 static void ensureHandlers() {
   if (s_handlersSet) return;
   s_handlersSet = true;
+  // ★ 0.1.25：断线靠事件判定，不再拿 available() 当「是否在线」用。
+  s_ws.onEvent([](WebsocketsEvent ev, String data) {
+    (void)data;
+    if (ev == WebsocketsEvent::ConnectionClosed) {
+      s_connected = false;
+      Serial.println("[net] ws closed");
+    }
+  });
   s_ws.onMessage([](WebsocketsMessage msg) {
     if (!msg.isBinary()) {
       if (s_textCb) s_textCb(msg.c_str());
@@ -68,12 +76,17 @@ void netMaintain() {
   if (s_host.length() == 0) return;
   if (WiFi.status() != WL_CONNECTED) { s_connected = false; return; }
   if (s_connected) {
-    if (s_ws.available()) {
-      s_ws.poll();
-      return;
-    }
-    s_connected = false;
-    s_backoffMs = WS_RETRY_MIN_MS;
+    // ★ 0.1.25：必须**无条件 poll**。
+    //   ArduinoWebsockets 0.5.4 的 available() 真实含义是
+    //   「连接开着 且 收缓冲里有字节」（websockets_client.cpp）：
+    //       bool updated = _connectionOpen && _client && _client->available();
+    //   它不是「是否在线」。旧代码写成
+    //       if (s_ws.available()) { s_ws.poll(); return; }  // ← 没有待读数据就不 poll
+    //       s_connected = false;                           // ← 还把「暂时没数据」当成断线
+    //   结果：poll() 几乎永远不被调用 → 服务器推的帧和 cfg 永远不处理 →
+    //   设备不 ack → 屏幕不更新 → 后台改的旋转/反色/灯珠全都不生效。
+    s_ws.poll();
+    return;
   }
   unsigned long now = millis();
   if (now - s_lastTryMs < s_backoffMs) return;

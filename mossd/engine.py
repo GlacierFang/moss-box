@@ -311,6 +311,13 @@ class Engine:
             if not self.devices:
                 return
             now = time.time()
+            # ★ 0.1.25：ack 看门狗必须放在这里（等 ready 之前）。
+            #   旧代码把看门狗放在「发帧之后」那段循环里，而 _pace 又在等 ready：
+            #   设备一旦不回 ack，ready 永远是 False → _pace 永远不返回 →
+            #   整个推流死锁（设备只收到第一帧，之后屏幕再也不更新）。
+            for ws in list(self.devices):
+                if not self.ready.get(ws, True) and now - self.sent_at.get(ws, 0.0) > 3.0:
+                    self.ready[ws] = True
             ready = any(self.ready.get(ws, True) for ws in self.devices)
             if ready and (now - self._last_send_at) >= interval:
                 return
