@@ -144,6 +144,10 @@ jobs:
           BASE=$(git ls-remote origin "refs/heads/$BRANCH" | awk '{print $1}')
           if [ -n "$BASE" ]; then
             git fetch --depth=1 origin "$BRANCH" || true
+          fi
+          # mktemp 建的是空文件，GIT_INDEX_FILE 要用 git 自己建
+          rm -f "$GIT_INDEX_FILE"
+          if [ -n "$BASE" ]; then
             git read-tree "${BASE}^{tree}"
           else
             git read-tree --empty
