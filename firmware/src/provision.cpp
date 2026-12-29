@@ -54,7 +54,35 @@ void provSave(const char *ssid, const char *pass, const char *host, uint16_t por
   s_prefs.putString("pass", pass);
   s_prefs.putString("host", host);
   s_prefs.putUShort("port", port);
+  s_prefs.putString("lastfail", "");
   s_prefs.end();
+}
+
+// 0.1.23：清凭据（长按 5s 重新配网时用）。只动 Wi-Fi 凭据，不动显示/灯珠设置。
+void provClear() {
+  s_prefs.begin("mossbox", false);
+  s_prefs.remove("ssid");
+  s_prefs.remove("pass");
+  s_prefs.remove("host");
+  s_prefs.remove("port");
+  s_prefs.remove("lastfail");
+  s_prefs.end();
+}
+
+// 上次联网失败的原因：写进 NVS，配网页直接显示（不用看串口）
+void provSetLastFail(const char *msg) {
+  s_prefs.begin("mossbox", false);
+  s_prefs.putString("lastfail", msg ? msg : "");
+  s_prefs.end();
+}
+
+void provGetLastFail(char *buf, size_t n) {
+  if (!buf || n == 0) return;
+  buf[0] = 0;
+  s_prefs.begin("mossbox", true);
+  String s = s_prefs.getString("lastfail", "");
+  s_prefs.end();
+  snprintf(buf, n, "%s", s.c_str());
 }
 
 void provFormatApSsid(char *buf, size_t n) {
@@ -171,6 +199,18 @@ static void handleRoot() {
   html += "\">";
   html += "<button type='submit'>保存并重启</button></form>";
   html += "<form method='POST' action='/settings/reset'><button type='submit' style='background:#5A6570'>恢复出厂设置并重启</button></form>";
+  // 0.1.23：把「当前存了什么」和「上次为什么没连上」直接写在页面上（不用看串口）。
+  {
+    char lastFail[96];
+    provGetLastFail(lastFail, sizeof(lastFail));
+    html += "<div class='tip' style='margin-top:16px'><b>设备当前状态</b><br>";
+    html += String("已保存 Wi-Fi：") + (c.ssid[0] ? String(c.ssid) : String("（无）")) + "<br>";
+    html += String("密码：") + (c.pass[0] ? String("已保存") : String("空"));
+    if (c.ssid[0] && !c.pass[0]) html += String("（若这个 Wi-Fi 加密，请重新填密码；空密码一定连不上）");
+    html += String("<br>服务器：") + hostv;
+    if (lastFail[0]) html += String("<br>上次联网失败：") + String(lastFail);
+    html += "</div>";
+  }
   html += FPSTR(PAGE_SCRIPT);
   s_http.send(200, "text/html", html);
 }
@@ -298,6 +338,20 @@ static void handleSave() {
     return;
   }
   provSave(ssid.c_str(), pass.c_str(), host.c_str(), port);
+  // 0.1.23：写完立刻回读校验 —— 校验不过就当没保存成功，不能让用户以为存上了。
+  {
+    ProvCreds ck;
+    bool ok = provLoad(&ck);
+    if (!ok || strcmp(ck.ssid, ssid.c_str()) != 0 || strcmp(ck.pass, pass.c_str()) != 0) {
+      Serial.printf("[prov] save verify FAILED ssid=\"%s\"\n", ssid.c_str());
+      s_http.send(500, "text/html",
+                  "<meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                  "<body style='background:#0F1115;color:#E8ECEF;font-family:sans-serif;padding:24px'>"
+                  "<h3>保存失败（凭据写入校验不通过），请再点一次保存</h3></body>");
+      return;
+    }
+    Serial.printf("[prov] save verified ssid=\"%s\" passlen=%u\n", ck.ssid, (unsigned)strlen(ck.pass));
+  }
   char l1[64];
   snprintf(l1, sizeof(l1), "%s", ssid.c_str());
   displayShowStatus("SAVED", l1, hostRaw.c_str(), "rebooting...", 255);
@@ -354,7 +408,7 @@ void provRun(const char *apSsid) {
   // 独占、干净的射频状态（顺序不能反）：
   //   disconnect(true) 清掉 STA 连接；mode(AP_STA) 起 AP 接口；softAP 起热点；关 STA 自动重连。
   // 之后整个配网期间不再动 WiFi.mode()（动了会把热点关掉）。
-  WiFi.disconnect(true);
+  esp_wifi_disconnect();
   {
     wifi_config_t empty;
     memset(&empty, 0, sizeof(empty));

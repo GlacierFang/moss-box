@@ -55,3 +55,8 @@ void buttonPoll() {
     if (s_cb) s_cb(ev);
   }
 }
+
+bool buttonHeldAtLeast(uint32_t ms) {
+  if (s_stable != LOW) return false;
+  return (millis() - s_pressStartMs) >= ms;
+}

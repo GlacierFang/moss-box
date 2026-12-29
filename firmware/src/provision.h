@@ -23,6 +23,11 @@ struct ProvCreds {
 // 读 NVS 凭据；成功且 ssid 非空返回 true
 bool provLoad(ProvCreds *out);
 void provSave(const char *ssid, const char *pass, const char *host, uint16_t port);
+// 清除 Wi-Fi 凭据（长按 5s 重新配网时用）
+void provClear();
+// 上次联网失败的原因（写进 NVS，配网页可见 —— 不用看串口）
+void provSetLastFail(const char *msg);
+void provGetLastFail(char *buf, size_t n);
 // "moss-box-setup-<MAC 后 4 位 hex>"
 void provFormatApSsid(char *buf, size_t n);
 // 进配网模式（独占、阻塞，直到保存后重启）：起 AP + DNS + HTTP，循环处理配网页与扫描。
