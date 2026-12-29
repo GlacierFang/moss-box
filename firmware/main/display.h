@@ -18,6 +18,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "esp_err.h"
+#include "config.h"   /* DISP_MAX_W / DISP_NATIVE_W 等 */
 
 #define DISP_LINE_BYTES  (DISP_MAX_W * DISP_LINE_H * 2)
 #define DISP_TJPGD_POOL  4096

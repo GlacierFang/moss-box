@@ -211,8 +211,11 @@ void provision_get_ap_pass(char *buf, size_t len)
 {
     uint8_t mac[6] = {0};
     esp_read_mac(mac, ESP_MAC_WIFI_STA);
-    snprintf(buf, len, "0%02X%02X%02X%02X%02X%02X",
-             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    /* ⚠️ 只能 8 个字符：IDF 的 wifi_ap_config_t.password 是 9 字节（含结尾 0），
+       WPA2-PSK 的 PSK 也就是 8 字节（SSID + 密码算出来的 32 字节 PMK）。
+       ai-agent-pet 那里用了 13 位，strncpy 会截断成 8 位，屏幕上显示的和实际生效的对不上。 */
+    snprintf(buf, len, "%02X%02X%02X%02X",
+             mac[2], mac[3], mac[4], mac[5]);
 }
 
 void provision_get_ip(char *buf, size_t len)
