@@ -137,27 +137,28 @@ jobs:
           SHA="$GITHUB_SHA"
           BRANCH="fw-bin"
           URL="https://x-access-token:${GITHUB_TOKEN}@github.com/GlacierFang/moss-box.git"
-          TMPIDX=$(mktemp)
-          export GIT_INDEX_FILE=$TMPIDX
           # 首次没有 fw-bin 分支：ls-remote 失败走空树；有的话直接取远端 SHA
           # （checkout 是浅克隆且没 fetch 该分支，git rev-parse origin/fw-bin 会报 unknown revision）
           BASE=$(git ls-remote origin "refs/heads/$BRANCH" | awk '{print $1}')
           if [ -n "$BASE" ]; then
             git fetch --depth=1 origin "$BRANCH" || true
           fi
-          # mktemp 建的是空文件，GIT_INDEX_FILE 要用 git 自己建
-          rm -f "$GIT_INDEX_FILE"
+          # 每次 git 调用都会重新读 GIT_INDEX_FILE（上面 fetch 时它还是 0 字节，报
+          # "index file smaller than expected"）—— 所以 fetch 之后必须把变量 unset，
+          # 只在 read-tree 那一步临时指定，让 git 自己创建索引文件。
+          unset GIT_INDEX_FILE
+          IDX=$(mktemp -u)
           if [ -n "$BASE" ]; then
-            git read-tree "${BASE}^{tree}"
+            GIT_INDEX_FILE="$IDX" git read-tree "${BASE}^{tree}"
           else
-            git read-tree --empty
+            GIT_INDEX_FILE="$IDX" git read-tree --empty
           fi
           for f in dist/*; do
             [ -f "$f" ] || continue
             BLOB=$(git hash-object -w "$f")
-            git update-index --add --cacheinfo 100644,$BLOB,"$(basename "$f")"
+            GIT_INDEX_FILE="$IDX" git update-index --add --cacheinfo 100644,$BLOB,"$(basename "$f")"
           done
-          TREE=$(git write-tree)
+          TREE=$(GIT_INDEX_FILE="$IDX" git write-tree)
           if [ -n "$BASE" ]; then
             C=$(git commit-tree $TREE -p "$BASE" -m "fw $SHA")
           else
