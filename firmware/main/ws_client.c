@@ -50,7 +50,7 @@ static void ws_event_handler(void *arg, esp_event_base_t base, int32_t id, void 
         if (!ed) break;
         if (ed->op_code == 0x02) {              /* 二进制帧：19 字节头 + JPEG */
             size_t off = ed->payload_offset;
-            size_t chunk = ed->data_ptr_len;
+            size_t chunk = ed->data_len;
             size_t total = ed->payload_len;
             if (!ed->data_ptr || off + chunk > FRAME_MAX_BYTES) {
                 ESP_LOGE(TAG, "frame too big: %u", (unsigned)total);
@@ -64,7 +64,7 @@ static void ws_event_handler(void *arg, esp_event_base_t base, int32_t id, void 
             }
         } else if (ed->op_code == 0x01) {       /* 文本帧：cfg 等 JSON */
             if (!ed->data_ptr || !s_text_cb) break;
-            size_t chunk = ed->data_ptr_len;
+            size_t chunk = ed->data_len;
             if (s_text_len + chunk >= sizeof(s_text_acc)) {
                 s_text_len = 0;
                 break;
