@@ -1,3 +1,5 @@
+/* moss-box 显示层：ST7789 (320x240 4 线 SPI) 直接驱动 + TJpgDec 解码。
+   走 spi_master 自己控 CS/DC（不依赖 esp_lcd 的 panel 封装，旋转/反色运行时可改）。 */
 #include <stdbool.h>
 #include <string.h>
 
@@ -11,16 +13,14 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 
-#include "esp_lcd_panel_io.h"
-
 #include "tjpgd.h"
 #include "display.h"
 #include "config.h"
 
 static const char *TAG = "disp";
 
-#define LCD_HOST         SPI2_HOST
-#define LCD_PIXEL_CLOCK_HZ  (40 * 1000 * 1000)
+#define LCD_HOST           SPI2_HOST
+#define LCD_PIXEL_CLOCK_HZ (40 * 1000 * 1000)
 
 /* ST7789 命令 */
 #define ST7789_SWRESET  0x01
@@ -43,13 +43,12 @@ static const char *TAG = "disp";
 
 /* 4 个旋转对应的 MADCTL（不含 BGR 位） */
 static const uint8_t s_madctl[4] = {
-    0x00,             /* rot0: 竖屏 240x320 */
-    MADCTL_MV | MADCTL_MX,   /* rot1: 横屏 */
-    MADCTL_MX | MADCTL_MY,   /* rot2: 竖屏 180° */
-    MADCTL_MV | MADCTL_MY | MADCTL_MX,  /* rot3: 横屏 270° */
+    0x00,                              /* rot0: 竖屏 240x320 */
+    MADCTL_MV | MADCTL_MX,             /* rot1: 横屏 */
+    MADCTL_MX | MADCTL_MY,             /* rot2: 竖屏 180° */
+    MADCTL_MV | MADCTL_MY | MADCTL_MX, /* rot3: 横屏 270° */
 };
 
-#define DISP_FIFO_SZ       8
 #define DISP_SPI_CHUNK_ROWS 8
 
 typedef struct {
@@ -61,7 +60,10 @@ typedef struct {
     int row_y;
 } decode_ctx_t;
 
-static esp_lcd_panel_io_handle_t s_io;
+static spi_device_handle_t s_spi;
+static int s_pin_cs;
+static int s_pin_dc;
+static SemaphoreHandle_t s_bus_spi;
 static uint16_t *s_lines[2];
 static uint8_t *s_pool;
 static SemaphoreHandle_t s_lock;
@@ -71,12 +73,6 @@ static int  s_win_w = 320;
 static int  s_win_h = 240;
 static bool s_bgr = false;
 static bool s_invert = true;
-
-static volatile uint32_t s_done_count;
-static uint32_t s_seen_done;
-static uint8_t s_fifo[DISP_FIFO_SZ];
-static uint8_t s_fifo_head, s_fifo_tail;
-static volatile uint8_t s_busy[2];
 
 static void disp_lock(void)
 {
@@ -88,65 +84,62 @@ static void disp_unlock(void)
     if (s_lock) xSemaphoreGive(s_lock);
 }
 
-static void on_color_trans_done(esp_lcd_panel_io_handle_t io,
-                                esp_lcd_panel_io_event_data_t *edata,
-                                void *user_ctx)
-{
-    (void)io; (void)edata; (void)user_ctx;
-    s_done_count++;
-    return false;
-}
+/* ---------------- ST7789 低层：spi_master，自己控 CS/DC ---------------- */
 
-static void wait_buffer_free(uint8_t idx)
+static void spi_tx(const void *data, size_t bits)
 {
-    while (s_busy[idx]) {
-        uint32_t d = s_done_count;
-        while (s_seen_done < d) {
-            uint8_t done = s_fifo[s_fifo_head % DISP_FIFO_SZ];
-            s_fifo_head++;
-            if (s_busy[done]) s_busy[done]--;
-            s_seen_done++;
-        }
-        taskYIELD();
-    }
-}
-
-static void drain_all(void)
-{
-    while (s_busy[0] || s_busy[1]) {
-        uint32_t d = s_done_count;
-        while (s_seen_done < d) {
-            uint8_t done = s_fifo[s_fifo_head % DISP_FIFO_SZ];
-            s_fifo_head++;
-            if (s_busy[done]) s_busy[done]--;
-            s_seen_done++;
-        }
-        taskYIELD();
-    }
+    spi_transaction_t t;
+    memset(&t, 0, sizeof(t));
+    t.length = bits;
+    t.tx_buffer = data;
+    spi_device_transmit(s_spi, &t);
 }
 
 static void lcd_cmd(uint8_t cmd, const uint8_t *params, int n)
 {
-    esp_lcd_panel_io_tx_param(s_io, cmd, params, n);
-}
-
-static void lcd_window(int x0, int y0, int x1, int y1)
-{
-    uint8_t c[4];
-    c[0] = (uint8_t)(x0 >> 8); c[1] = (uint8_t)(x0 & 0xFF);
-    c[2] = (uint8_t)(x1 >> 8); c[3] = (uint8_t)(x1 & 0xFF);
-    lcd_cmd(ST7789_CASET, c, 4);
-    c[0] = (uint8_t)(y0 >> 8); c[1] = (uint8_t)(y0 & 0xFF);
-    c[2] = (uint8_t)(y1 >> 8); c[3] = (uint8_t)(y1 & 0xFF);
-    lcd_cmd(ST7789_RASET, c, 4);
-    lcd_cmd(ST7789_RAMWR, NULL, 0);
+    xSemaphoreTake(s_bus_spi, portMAX_DELAY);
+    gpio_set_level(s_pin_cs, 0);
+    gpio_set_level(s_pin_dc, 0);
+    uint8_t c = cmd;
+    spi_tx(&c, 8);
+    if (n > 0 && params) {
+        gpio_set_level(s_pin_dc, 1);
+        spi_tx(params, (size_t)n * 8);
+    }
+    gpio_set_level(s_pin_cs, 1);
+    xSemaphoreGive(s_bus_spi);
 }
 
 static void lcd_write_pixels(int x0, int y0, int w, int h, const uint16_t *px)
 {
-    lcd_window(x0, y0, x0 + w - 1, y0 + h - 1);
-    esp_lcd_panel_io_tx_color(s_io, x0, y0, (uint32_t)w * (uint32_t)h, px,
-                             (uint32_t)w * (uint32_t)h * sizeof(uint16_t));
+    uint8_t c[4];
+    xSemaphoreTake(s_bus_spi, portMAX_DELAY);
+    gpio_set_level(s_pin_cs, 0);
+
+    gpio_set_level(s_pin_dc, 0);
+    uint8_t cmd = ST7789_CASET;
+    spi_tx(&cmd, 8);
+    c[0] = (uint8_t)(x0 >> 8);           c[1] = (uint8_t)(x0 & 0xFF);
+    c[2] = (uint8_t)((x0 + w - 1) >> 8); c[3] = (uint8_t)((x0 + w - 1) & 0xFF);
+    gpio_set_level(s_pin_dc, 1);
+    spi_tx(c, 32);
+
+    gpio_set_level(s_pin_dc, 0);
+    cmd = ST7789_RASET;
+    spi_tx(&cmd, 8);
+    c[0] = (uint8_t)(y0 >> 8);           c[1] = (uint8_t)(y0 & 0xFF);
+    c[2] = (uint8_t)((y0 + h - 1) >> 8); c[3] = (uint8_t)((y0 + h - 1) & 0xFF);
+    gpio_set_level(s_pin_dc, 1);
+    spi_tx(c, 32);
+
+    gpio_set_level(s_pin_dc, 0);
+    cmd = ST7789_RAMWR;
+    spi_tx(&cmd, 8);
+    gpio_set_level(s_pin_dc, 1);
+    spi_tx(px, (size_t)w * (size_t)h * 16);
+
+    gpio_set_level(s_pin_cs, 1);
+    xSemaphoreGive(s_bus_spi);
 }
 
 static void flush_line_block(uint8_t idx, int y_start)
@@ -158,13 +151,12 @@ static void flush_line_block(uint8_t idx, int y_start)
     for (int r = 0; r < rows; r += DISP_SPI_CHUNK_ROWS) {
         int chunk = rows - r;
         if (chunk > DISP_SPI_CHUNK_ROWS) chunk = DISP_SPI_CHUNK_ROWS;
-        s_fifo[s_fifo_tail % DISP_FIFO_SZ] = idx;
-        s_fifo_tail++;
-        s_busy[idx]++;
         lcd_write_pixels(0, y_start + r, s_win_w, chunk,
                          base + (size_t)r * DISP_MAX_W);
     }
 }
+
+/* ---------------- TJpgDec 回调 ---------------- */
 
 static size_t jpeg_in(JDEC *jd, uint8_t *buf, size_t len)
 {
@@ -191,9 +183,7 @@ static int mcu_out(JDEC *jd, void *bitmap, JRECT *rect)
     if (c->prev_top >= 0 && rect->top != c->prev_top) {
         flush_line_block(c->buf_idx, c->row_y);
         c->row_y += DISP_LINE_H;
-        uint8_t next = c->buf_idx ^ 1u;
-        wait_buffer_free(next);
-        c->buf_idx = next;
+        c->buf_idx ^= 1u;
     }
     c->prev_top = rect->top;
 
@@ -212,6 +202,8 @@ static int mcu_out(JDEC *jd, void *bitmap, JRECT *rect)
     return 1;
 }
 
+/* ---------------- 对外接口 ---------------- */
+
 esp_err_t display_init(void)
 {
     spi_bus_config_t buscfg = {
@@ -220,25 +212,39 @@ esp_err_t display_init(void)
         .miso_io_num = -1,
         .quadwp_io_num = -1,
         .quadhd_io_num = -1,
-        .max_transfer_sz = DISP_MAX_W * DISP_LINE_H * 2,
+        .max_transfer_sz = DISP_MAX_W * DISP_LINE_H * 2 + 16,
     };
     s_lock = xSemaphoreCreateMutex();
+    s_bus_spi = xSemaphoreCreateMutex();
     ESP_ERROR_CHECK(s_lock ? ESP_OK : ESP_ERR_NO_MEM);
+    ESP_ERROR_CHECK(s_bus_spi ? ESP_OK : ESP_ERR_NO_MEM);
 
     ESP_ERROR_CHECK(spi_bus_initialize(LCD_HOST, &buscfg, SPI_DMA_CH_AUTO));
 
-    esp_lcd_panel_io_spi_config_t io_cfg = {
-        .dc_gpio_num = PIN_DC,
-        .cs_gpio_num = PIN_CS,
-        .pclk_hz = LCD_PIXEL_CLOCK_HZ,
-        .lcd_cmd_bits = 8,
-        .lcd_param_bits = 8,
-        .spi_mode = 0,
-        .trans_queue_depth = 10,
-        .on_color_trans_done = on_color_trans_done,
-        .user_ctx = NULL,
+    s_pin_cs = PIN_CS;
+    s_pin_dc = PIN_DC;
+    gpio_config_t io_gpio = {
+        .pin_bit_mask = (1ULL << PIN_CS) | (1ULL << PIN_DC),
+        .mode = GPIO_MODE_OUTPUT,
     };
-    ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi(LCD_HOST, &io_cfg, &s_io));
+    ESP_ERROR_CHECK(gpio_config(&io_gpio));
+    gpio_set_level(s_pin_cs, 1);
+
+    spi_device_interface_config_t devcfg = {
+        .clock_speed_hz = LCD_PIXEL_CLOCK_HZ,
+        .mode = 0,
+        .spics_io_num = -1,   /* CS 自己控：命令和参数之间不能翻 CS */
+        .queue_size = 4,
+    };
+    ESP_ERROR_CHECK(spi_bus_add_device(LCD_HOST, &devcfg, &s_spi));
+
+    const size_t line_bytes = DISP_MAX_W * DISP_LINE_H * 2;
+    for (int i = 0; i < 2; i++) {
+        s_lines[i] = (uint16_t *)heap_caps_malloc(line_bytes, MALLOC_CAP_DMA);
+        ESP_ERROR_CHECK(s_lines[i] ? ESP_OK : ESP_ERR_NO_MEM);
+    }
+    s_pool = heap_caps_malloc(DISP_TJPGD_POOL, MALLOC_CAP_8BIT);
+    ESP_ERROR_CHECK(s_pool ? ESP_OK : ESP_ERR_NO_MEM);
 
     /* 硬复位 */
     gpio_config_t rst_cfg = {
@@ -265,21 +271,7 @@ esp_err_t display_init(void)
     disp_unlock();
 
     lcd_cmd(ST7789_DISPON, NULL, 0);
-
-    for (int i = 0; i < 2; i++) {
-        s_lines[i] = heap_caps_malloc(DISP_LINE_BYTES,
-                                    MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-        if (!s_lines[i]) {
-            s_lines[i] = heap_caps_malloc(DISP_LINE_BYTES, MALLOC_CAP_DMA);
-        }
-        ESP_ERROR_CHECK(s_lines[i] ? ESP_OK : ESP_ERR_NO_MEM);
-    }
-
-    s_pool = heap_caps_malloc(DISP_TJPGD_POOL, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    if (!s_pool) {
-        s_pool = heap_caps_malloc(DISP_TJPGD_POOL, MALLOC_CAP_8BIT);
-    }
-    ESP_ERROR_CHECK(s_pool ? ESP_OK : ESP_ERR_NO_MEM);
+    vTaskDelay(pdMS_TO_TICKS(20));
 
     /* 背光：LEDC PWM */
     ledc_timer_config_t timer_cfg = {
@@ -312,8 +304,8 @@ esp_err_t display_set_rotation(int rot)
 {
     if (rot < 0 || rot > 3) return ESP_ERR_INVALID_ARG;
     s_rot = rot;
-    s_win_w = (rot % 2) ? DISP_MAX_W : DISP_NATIVE_W;   /* 1/3 横屏 320x240 */
-    s_win_h = (rot % 2) ? DISP_NATIVE_H : DISP_MAX_H;   /* 0/2 竖屏 240x320 */
+    s_win_w = (rot % 2) ? DISP_MAX_W : DISP_NATIVE_W;
+    s_win_h = (rot % 2) ? DISP_NATIVE_H : DISP_MAX_H;
     uint8_t mad = s_madctl[rot] | (s_bgr ? MADCTL_BGR : 0);
     lcd_cmd(ST7789_MADCTL, &mad, 1);
     ESP_LOGI(TAG, "rotation=%d window=%dx%d madctl=0x%02x", rot, s_win_w, s_win_h, mad);
@@ -370,7 +362,6 @@ esp_err_t display_draw_jpeg(const uint8_t *jpeg, size_t len, uint32_t *decode_ms
         goto out;
     }
     flush_line_block(ctx.buf_idx, ctx.row_y);
-    drain_all();
 
     if (decode_ms) {
         *decode_ms = (uint32_t)((esp_timer_get_time() - t0) / 1000);
@@ -390,11 +381,8 @@ esp_err_t display_clear(uint16_t color)
         for (int i = 0; i < DISP_MAX_W * DISP_LINE_H; i++) p[i] = color;
     }
     for (int y = 0; y < s_win_h; y += DISP_LINE_H) {
-        uint8_t idx = s_busy[0] ? 1 : 0;
-        wait_buffer_free(idx);
-        flush_line_block(idx, y);
+        flush_line_block(0, y);
     }
-    drain_all();
     disp_unlock();
     return ESP_OK;
 }
@@ -414,9 +402,7 @@ esp_err_t display_fill_rect(int x, int y, int w, int h, uint16_t color)
     for (int row = 0; row < h; row += DISP_LINE_H) {
         int rows = h - row;
         if (rows > DISP_LINE_H) rows = DISP_LINE_H;
-        uint8_t idx = s_busy[0] ? 1 : 0;
-        wait_buffer_free(idx);
-        uint16_t *base = s_lines[idx];
+        uint16_t *base = s_lines[0];
         for (int r = 0; r < rows; r++) {
             uint16_t *dst = base + (size_t)r * DISP_MAX_W;
             for (int c = 0; c < DISP_MAX_W; c++) dst[c] = 0x0000;
@@ -425,14 +411,10 @@ esp_err_t display_fill_rect(int x, int y, int w, int h, uint16_t color)
         for (int r = 0; r < rows; r += DISP_SPI_CHUNK_ROWS) {
             int chunk = rows - r;
             if (chunk > DISP_SPI_CHUNK_ROWS) chunk = DISP_SPI_CHUNK_ROWS;
-            s_fifo[s_fifo_tail % DISP_FIFO_SZ] = idx;
-            s_fifo_tail++;
-            s_busy[idx]++;
             lcd_write_pixels(0, y + row + r, s_win_w, chunk,
                              base + (size_t)r * DISP_MAX_W);
         }
     }
-    drain_all();
     disp_unlock();
     return ESP_OK;
 }
@@ -452,9 +434,7 @@ esp_err_t display_blit(int x, int y, const uint16_t *pixels, int w, int h)
     for (int row = 0; row < h; row += DISP_LINE_H) {
         int rows = h - row;
         if (rows > DISP_LINE_H) rows = DISP_LINE_H;
-        uint8_t idx = s_busy[0] ? 1 : 0;
-        wait_buffer_free(idx);
-        uint16_t *base = s_lines[idx];
+        uint16_t *base = s_lines[0];
         for (int r = 0; r < rows; r++) {
             uint16_t *dst = base + (size_t)r * DISP_MAX_W;
             for (int c = 0; c < DISP_MAX_W; c++) dst[c] = 0x0000;
@@ -464,14 +444,10 @@ esp_err_t display_blit(int x, int y, const uint16_t *pixels, int w, int h)
         for (int r = 0; r < rows; r += DISP_SPI_CHUNK_ROWS) {
             int chunk = rows - r;
             if (chunk > DISP_SPI_CHUNK_ROWS) chunk = DISP_SPI_CHUNK_ROWS;
-            s_fifo[s_fifo_tail % DISP_FIFO_SZ] = idx;
-            s_fifo_tail++;
-            s_busy[idx]++;
             lcd_write_pixels(0, y + row + r, s_win_w, chunk,
                              base + (size_t)r * DISP_MAX_W);
         }
     }
-    drain_all();
     disp_unlock();
     return ESP_OK;
 }

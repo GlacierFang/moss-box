@@ -31,6 +31,17 @@
 #include "provision.h"
 #include "config.h"
 
+/* 拷贝字符串：总是留结尾 0，超长截断。比 strncpy 干净（-Werror=stringop-truncation）。 */
+static void copy_str(char *dst, size_t cap, const char *src)
+{
+    if (!dst || cap == 0) return;
+    if (!src) { dst[0] = 0; return; }
+    size_t n = strlen(src);
+    if (n >= cap) n = cap - 1;
+    memcpy(dst, src, n);
+    dst[n] = 0;
+}
+
 static const char *TAG = "prov";
 
 #define NVS_NS          "mossbox"
@@ -136,7 +147,7 @@ esp_err_t provision_load_credentials(prov_creds_t *out, bool *found)
     nvs_read_str(NVS_KEY_PASS, out->pass, sizeof(out->pass));
     /* host 可能不存在（旧 NVS 里只有 SSID/密码）—— 读失败就保持空，别用栈上垃圾。 */
     if (nvs_read_str(NVS_KEY_HOST, buf, sizeof(buf)) == ESP_OK) {
-        strncpy(out->host, buf, sizeof(out->host) - 1);
+        copy_str(out->host, sizeof(out->host), buf);
     }
     uint16_t stored_port = 0;
     if (nvs_read_u16(NVS_KEY_PORT, &stored_port) == ESP_OK) {
@@ -147,7 +158,7 @@ esp_err_t provision_load_credentials(prov_creds_t *out, bool *found)
         uint16_t p = 0;
         split_addr(out->host, host_only, sizeof(host_only), &p);
         if (p) {
-            strncpy(out->host, host_only, sizeof(out->host) - 1);
+            copy_str(out->host, sizeof(out->host), host_only);
             out->port = p;
         }
     }
@@ -221,7 +232,7 @@ void provision_get_ap_pass(char *buf, size_t len)
 void provision_get_ip(char *buf, size_t len)
 {
     if (!buf || len == 0) return;
-    strncpy(buf, s_ip, len - 1);
+    copy_str(buf, len, s_ip);
     buf[len - 1] = 0;
 }
 
@@ -275,7 +286,7 @@ static int collect_aps(const wifi_ap_record_t *recs, int count, prov_ap_t *out, 
     int n = 0;
     for (int i = 0; i < count && n < max; i++) {
         char ssid[PROV_SSID_MAX];
-        strncpy(ssid, (const char *)recs[i].ssid, sizeof(ssid) - 1);
+        copy_str(ssid, sizeof(ssid), (const char *)recs[i].ssid);
         ssid[sizeof(ssid) - 1] = 0;
         if (ssid[0] == 0) continue;
 
@@ -285,7 +296,7 @@ static int collect_aps(const wifi_ap_record_t *recs, int count, prov_ap_t *out, 
         }
         if (dup) continue;
 
-        strncpy(out[n].ssid, ssid, sizeof(out[n].ssid) - 1);
+        copy_str(out[n].ssid, sizeof(out[n].ssid), ssid);
         out[n].ssid[sizeof(out[n].ssid) - 1] = 0;
         out[n].rssi = recs[i].rssi;
         out[n].secured = (recs[i].authmode != WIFI_AUTH_OPEN);
@@ -906,10 +917,10 @@ esp_err_t provision_start_ap(void)
 
     wifi_config_t wc;
     memset(&wc, 0, sizeof(wc));
-    strncpy((char *)wc.ap.ssid, ssid, sizeof(wc.ap.ssid) - 1);
+    copy_str((char *)wc.ap.ssid, sizeof(wc.ap.ssid), ssid);
     wc.ap.ssid_len = (uint8_t)strlen(ssid);
     wc.ap.channel = 1;
-    strncpy((char *)wc.ap.password, pass, sizeof(wc.ap.password) - 1);
+    copy_str((char *)wc.ap.password, sizeof(wc.ap.password), pass);
     wc.ap.max_connection = AP_MAX_CONN;
     wc.ap.authmode = WIFI_AUTH_WPA2_PSK;
 
@@ -962,8 +973,8 @@ esp_err_t provision_start_sta(const char *ssid, const char *pass)
 
     wifi_config_t wc;
     memset(&wc, 0, sizeof(wc));
-    strncpy((char *)wc.sta.ssid, ssid, sizeof(wc.sta.ssid) - 1);
-    strncpy((char *)wc.sta.password, pass ? pass : "", sizeof(wc.sta.password) - 1);
+    copy_str((char *)wc.sta.ssid, sizeof(wc.sta.ssid), ssid);
+    copy_str((char *)wc.sta.password, sizeof(wc.sta.password), pass ? pass : "");
     if (pass && pass[0]) {
         wc.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
     } else {
