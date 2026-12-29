@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_task_wdt.h>
+#include <esp_wifi.h>
 
 #include "config.h"
 #include "display.h"
@@ -45,17 +46,24 @@ static bool wifiConnect(const ProvCreds &c) {
   WiFi.setAutoReconnect(true);
   // ★ 以前这里是「begin 一次 + 死等 30×2s」，根本不是重试（core 对 AUTH_FAIL 也不会自己重连）
   //   → 一次失败就 69s 后放弃 → 永远卡在配网。现在每轮真的重发 begin。
-  const int attempts = 4;
+  const int attempts = 3;
   for (int attempt = 1; attempt <= attempts; attempt++) {
     Serial.printf("[wifi] attempt %d/%d\n", attempt, attempts);
-    // 每次重试前先 disconnect，清掉上一次卡在 connecting 的 STA 状态，否则 begin 会被驱动拒掉
-    WiFi.disconnect();
+    // 每次重试前先中止上一次连接尝试：WiFi.disconnect() 在「没连上」时是空操作
+    //（Arduino 源码：connected() 为假就直接返回），驱动会卡在 connecting，
+    //  下一轮 begin() 会被拒（"wifi:sta is connecting, cannot set config"）。
+    // esp_wifi_disconnect() 在任何状态下都能中止，所以直接用它。
+    esp_wifi_disconnect();
     delay(50);
     WiFi.begin(c.ssid, c.pass);
     unsigned long t0 = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - t0 < STA_CONNECT_TIMEOUT_MS) {
       delay(100);
       buttonPoll();   // 启动阶段也要看得见按键（长按 5 秒 -> 走配网）
+      if (s_setupHoldReq) {           // 用户要进配网 -> 别在这儿死等
+        Serial.println("[wifi] setup requested by button, abort connect");
+        return false;
+      }
       wdtFeed();
     }
     if (WiFi.status() == WL_CONNECTED) break;
@@ -202,6 +210,13 @@ void setup() {
   Serial.begin(115200);
   delay(100);
   Serial.printf("\n[moss-box] fw %s\n", FW_VERSION);
+  // ★ 关键：不要把 Wi-Fi 配置存进 flash（NVS）。
+  //   esp_wifi 启动时会自动去连「flash 里存的 AP」→ STA 换信道 →
+  //   SoftAP 信标被打断 → 手机根本搜不到配网热点（0.1.14/0.1.16 的真正根因）。
+  //   我们自己的 SSID/密码存在 Preferences 的 mossbox 命名空间里，
+  //   每次上电用 WiFi.begin() 显式连接，所以关掉 flash 存储没有任何副作用。
+  //   （必须在第一次 WiFi.mode() 之前调用，wifiLowLevelInit 会读这个标志）
+  WiFi.persistent(false);
   wdtInit();
   netSetTextHandler(onCfgText);
   buttonInit(onButton);
@@ -245,26 +260,24 @@ void setup() {
   if (haveCreds && wifiConnect(s_creds)) {
     online = true;
   } else if (haveCreds) {
-    // ★ 凭据在，只是这次没连上 —— 不进配网（免得每次重启都要人重新配一遍），
-    //   改成自己后台重试；期间长按 5 秒仍可强制进配网。
-    Serial.println("[wifi] creds present but connect failed -> background retry (no setup mode)");
-    displayShowStatus("Wi-Fi", s_creds.ssid, "retrying...", nullptr, 200);
-    for (int round = 1; round <= STA_OUTER_ROUNDS && !online; round++) {
-      unsigned long t0 = millis();
-      while (millis() - t0 < STA_OUTER_GAP_MS) {
-        buttonPoll();
-        if (s_setupHoldReq) break;      // 用户长按要进配网
-        delay(50);
-        wdtFeed();
-      }
+    // ★ 再给一轮机会（路由器可能刚重启/信号弱）。
+    //   这一轮有上限：最多再等 STA_OUTER_GAP_MS，然后一定进配网 ——
+    //   绝不能像 0.1.18 那样「后台重试近一小时且始终不开热点」，
+    //   那样手机根本搜不到配网热点（连不上的设备等于变砖）。
+    Serial.println("[wifi] connect failed -> one more round, then setup mode");
+    displayShowStatus("Wi-Fi", s_creds.ssid, "retry 2/2", nullptr, 200);
+    unsigned long t0 = millis();
+    while (millis() - t0 < STA_OUTER_GAP_MS) {
+      buttonPoll();
       if (s_setupHoldReq) break;        // 用户长按要进配网
-      Serial.printf("[wifi] outer round %d/%d\n", round, STA_OUTER_ROUNDS);
-      if (wifiConnect(s_creds)) online = true;
+      delay(50);
+      wdtFeed();
     }
+    if (!s_setupHoldReq && wifiConnect(s_creds)) online = true;
   }
   if (!online) {
-    // 没配过网（或者反复连不上）：进配网模式。
-    // 连不上通常是路由器/密码/信号问题，最后还是得让人来看一眼。
+    // 没配过网（或者连不上）：进配网模式。
+    // 配网期间热点一定会开（provStart），手机能连上、能扫 WiFi、能保存。
     s_startup = false;
     s_setupHoldReq = false;
     enterProvision();

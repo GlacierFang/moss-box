@@ -1,7 +1,7 @@
 #pragma once
 
 // ==================== 固件版本 ====================
-#define FW_VERSION "0.1.18"
+#define FW_VERSION "0.1.19"
 
 // ==================== 引脚（ESP32-C3 SuperMini，Type-C 朝上） ====================
 #define PIN_SCL 4    // 屏 SPI 时钟
@@ -39,12 +39,11 @@
 #define PROV_AP_PREFIX        "moss-box-setup-"
 #define PROV_DEFAULT_HOST     "192.168.31.193"
 #define PROV_DEFAULT_PORT     DEFAULT_WS_PORT
-#define STA_CONNECT_TIMEOUT_MS 12000
+#define STA_CONNECT_TIMEOUT_MS 10000
 #define STA_RETRY_COUNT        30
 #define STA_RETRY_GAP_MS       2000
 // 上电后 Wi-Fi 连不上时：不进配网，改成在后台自己重试（免得每次重启都要人重新配网）
-#define STA_OUTER_ROUNDS       40      // 外层重试轮数
-#define STA_OUTER_GAP_MS       15000   // 每轮之间的间隔
+#define STA_OUTER_GAP_MS       8000    // 首轮连不上后，第二轮前的等待（之后就一定进配网）
 #define AP_MAX_WAIT_MS         0      // 0 = 配网模式无限等待
 
 // ==================== 按键时序 ====================
