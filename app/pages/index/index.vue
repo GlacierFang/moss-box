@@ -13,12 +13,17 @@
 
     <view v-if="err" class="errcard">{{ err }}</view>
 
-    <!-- 播放模式：实时天气 / 自定义视频 -->
+    <!-- 播放素材：点选切换 -->
     <view class="card">
       <view class="cap">播放 <text class="cap-v">{{ playLabel }}</text></view>
-      <view class="row">
-        <view class="btn" :class="{ ghost: mode !== 'weather' }" @tap="switchWeather">实时天气</view>
-        <view class="btn" style="margin-left:14rpx" :class="{ ghost: !customs.length }" @tap="nextCustom">自定义：下一个 ▸</view>
+      <view class="diag">
+        <text class="diag-t">入口</text>
+        <text v-for="d in diags" :key="d.base" class="diag-i" :class="{ on: d.ok }">{{ d.tag }} {{ d.ok ? '✓' : '✗' }}</text>
+        <text class="diag-i" @tap="runDiag">重测</text>
+      </view>
+      <view class="pickwrap">
+        <view class="pickbtn" :class="{ on: mode === 'weather' }" @tap="switchWeather">实时天气</view>
+        <view v-for="(c, i) in customs" :key="c.id" class="pickbtn" :class="{ on: mode === 'custom' && c.id === playId }" @tap="pickCustom(c.id)">{{ c.name || c.id }}</view>
       </view>
       <view v-if="!customs.length" class="hint">还没有自定义视频（到后台「素材库」上传）</view>
     </view>
@@ -176,6 +181,8 @@ export default {
       muted: false,
       mode: 'weather',
       customIndex: 0,
+      playId: '',        // 当前正在播的自定义素材 id（custom:<id>）
+      diags: [],          // 入口诊断：[{base,tag,ok,ms}]
       playName: '',
       customs: [],
       err: '',
@@ -226,6 +233,10 @@ export default {
     } catch (e) {}
     this.boot()
   },
+  onShow() {
+    // 回到前台刷新一次素材列表（后台新上传的视频立刻能点到）
+    if (this.rev !== null || this.customs.length) { this.loadConfig(); this.poll(); }
+  },
   onUnload() {
     if (this.timer) clearInterval(this.timer)
   },
@@ -248,6 +259,7 @@ export default {
         api.refreshLanIp()
         this.loadConfig()
         this.poll()
+        this.runDiag()
         this.timer = setInterval(() => { this.poll() }, 2000)
       })
     },
@@ -295,6 +307,14 @@ export default {
         this.err = '连不上景盒，检查网络或入口地址'
       })
     },
+    runDiag() {
+      api.diag().then((list) => {
+        this.diags = list.map(function (d) {
+          var tag = d.base.indexOf('ruohan.site') >= 0 ? '公网' : '局域网'
+          return { base: d.base, tag: tag, ok: d.ok, ms: d.ms }
+        })
+      })
+    },
     poll() {
       api.call('/api/state').then((s) => {
         this.online = !!(s && s.devices)
@@ -303,6 +323,10 @@ export default {
           this.mode = s.mode || 'weather'
           this.customIndex = Number(s.custom_index) || 0
           this.playName = s.play_name || ''
+          // ★ 用服务端 play_key（custom:<id>）判断当前在播哪个素材：
+          //   不靠下标对齐 —— 列表顺序一变（后台 ↑↓ 调序 / 增删）下标就错位了
+          var pk = s.play_key || ''
+          this.playId = pk.indexOf('custom:') === 0 ? pk.slice(7) : ''
         }
         if (s && s.cfg_rev != null) {
           if (this.rev === null) this.rev = s.cfg_rev
@@ -486,15 +510,13 @@ export default {
         uni.showToast({ title: '操作失败', icon: 'none' })
       })
     },
-    nextCustom() {
-      const n = this.customs.length
-      if (!n) { uni.showToast({ title: '还没有自定义视频', icon: 'none' }); return }
-      const cur = this.mode === 'custom' ? (this.customIndex || 0) : -1
-      const idx = (cur + 1) % n
-      api.call('/api/runtime', { method: 'POST', data: { mode: 'custom', custom_index: idx } }).then(() => {
+    pickCustom(cid) {
+      const item = (this.customs || []).filter(function (c) { return c.id === cid; })[0]
+      api.call('/api/runtime', { method: 'POST', data: { mode: 'custom', custom_id: cid } }).then(() => {
         this.poll()
-      }).catch(() => {
-        uni.showToast({ title: '操作失败', icon: 'none' })
+        uni.showToast({ title: '已切到 ' + ((item && item.name) || cid), icon: 'none' })
+      }).catch((e) => {
+        uni.showToast({ title: '切换失败：' + ((e && e.message) || '未知错误'), icon: 'none' })
       })
     },
     rgbCss(c) {
@@ -553,6 +575,13 @@ export default {
 .geo-i { padding: 14rpx 12rpx; border: 1px solid #2A3038; border-radius: 10rpx; margin-top: 8rpx; font-size: 14px; background: #101418; }
 .geo-sub { font-size: 11px; color: #6b7480; margin-left: 10rpx; }
 .hint { font-size: 12px; color: #6b7480; margin-top: 10rpx; }
+.pickwrap { display: flex; flex-wrap: wrap; margin-top: 14rpx; }
+.pickbtn { padding: 0 24rpx; height: 60rpx; line-height: 60rpx; font-size: 13px; border-radius: 999rpx; background: #1b2028; border: 1px solid #2A3038; color: #8A94A0; margin: 0 12rpx 12rpx 0; }
+.pickbtn.on { background: #6B9E78; border-color: #6B9E78; color: #0F1115; font-weight: 600; }
+.diag { display: flex; flex-wrap: wrap; align-items: center; margin-top: 10rpx; }
+.diag-t { font-size: 11px; color: #6b7480; margin-right: 12rpx; }
+.diag-i { font-size: 11px; color: #8A94A0; border: 1px solid #2A3038; border-radius: 999rpx; padding: 2rpx 12rpx; margin-right: 10rpx; }
+.diag-i.on { color: #6B9E78; border-color: #6B9E78; }
 .swrow { align-items: center; justify-content: space-between; }
 .sw-t { font-size: 14px; }
 .mask { position: fixed; left: 0; right: 0; top: 0; bottom: 0; background: rgba(0,0,0,0.55); z-index: 99; display: flex; align-items: flex-end; }

@@ -12,6 +12,8 @@
 
 static ProvCreds s_creds;
 static volatile bool s_provMode = false;
+static volatile bool s_startup = false;       // 还在 setup() 里：按键只记请求，不直接动作
+static volatile bool s_setupHoldReq = false;  // 启动阶段收到「长按 5 秒」请求
 static DevSettings s_settings;
 
 static void wdtInit() {
@@ -43,7 +45,7 @@ static bool wifiConnect(const ProvCreds &c) {
   WiFi.setAutoReconnect(true);
   // ★ 以前这里是「begin 一次 + 死等 30×2s」，根本不是重试（core 对 AUTH_FAIL 也不会自己重连）
   //   → 一次失败就 69s 后放弃 → 永远卡在配网。现在每轮真的重发 begin。
-  const int attempts = 6;
+  const int attempts = 4;
   for (int attempt = 1; attempt <= attempts; attempt++) {
     Serial.printf("[wifi] attempt %d/%d\n", attempt, attempts);
     // 每次重试前先 disconnect，清掉上一次卡在 connecting 的 STA 状态，否则 begin 会被驱动拒掉
@@ -53,6 +55,7 @@ static bool wifiConnect(const ProvCreds &c) {
     unsigned long t0 = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - t0 < STA_CONNECT_TIMEOUT_MS) {
       delay(100);
+      buttonPoll();   // 启动阶段也要看得见按键（长按 5 秒 -> 走配网）
       wdtFeed();
     }
     if (WiFi.status() == WL_CONNECTED) break;
@@ -118,6 +121,12 @@ static void onButton(ButtonEvent ev) {
     return;
   }
   if (ev == BTN_EV_SETUP_HOLD) {
+    if (s_startup) {
+      // 还在 setup() 里（可能正卡在 Wi-Fi 连接/重试）：只记下请求，
+      // 由主流程在外面处理，避免在 wifiConnect() 里重入 enterProvision()。
+      s_setupHoldReq = true;
+      return;
+    }
     enterProvision();
     return;
   }
@@ -196,6 +205,7 @@ void setup() {
   wdtInit();
   netSetTextHandler(onCfgText);
   buttonInit(onButton);
+  s_startup = true;
   settingsLoad(&s_settings);
   displayInit(s_settings);
   ledsInit(s_settings);
@@ -225,14 +235,44 @@ void setup() {
   Serial.println("[selftest] done");
 #endif
 
-  if (provLoad(&s_creds) && wifiConnect(s_creds)) {
-    netSetup(s_creds.host, s_creds.port);
-    showServerConnecting();
-  } else {
-    enterProvision();
-    netSetup(s_creds.host, s_creds.port);
-    showServerConnecting();
+  // ★ 上电后先等 1.5s 让 3.3V 稳住：刚上电时电压跌落 + Wi-Fi 发射冲击，
+  //   第一轮 begin() 很容易连不上（实测 status=6 / rssi=-65 但拿不到 IP）。
+  delay(1500);
+  wdtFeed();
+
+  bool haveCreds = provLoad(&s_creds);
+  bool online = false;
+  if (haveCreds && wifiConnect(s_creds)) {
+    online = true;
+  } else if (haveCreds) {
+    // ★ 凭据在，只是这次没连上 —— 不进配网（免得每次重启都要人重新配一遍），
+    //   改成自己后台重试；期间长按 5 秒仍可强制进配网。
+    Serial.println("[wifi] creds present but connect failed -> background retry (no setup mode)");
+    displayShowStatus("Wi-Fi", s_creds.ssid, "retrying...", nullptr, 200);
+    for (int round = 1; round <= STA_OUTER_ROUNDS && !online; round++) {
+      unsigned long t0 = millis();
+      while (millis() - t0 < STA_OUTER_GAP_MS) {
+        buttonPoll();
+        if (s_setupHoldReq) break;      // 用户长按要进配网
+        delay(50);
+        wdtFeed();
+      }
+      if (s_setupHoldReq) break;        // 用户长按要进配网
+      Serial.printf("[wifi] outer round %d/%d\n", round, STA_OUTER_ROUNDS);
+      if (wifiConnect(s_creds)) online = true;
+    }
   }
+  if (!online) {
+    // 没配过网（或者反复连不上）：进配网模式。
+    // 连不上通常是路由器/密码/信号问题，最后还是得让人来看一眼。
+    s_startup = false;
+    s_setupHoldReq = false;
+    enterProvision();
+  }
+  netSetup(s_creds.host, s_creds.port);
+  showServerConnecting();
+  s_startup = false;
+  s_setupHoldReq = false;
 }
 
 static void showServerConnecting() {

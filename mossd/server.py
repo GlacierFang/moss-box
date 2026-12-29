@@ -191,9 +191,22 @@ def make_routes(engine: Engine):
             rt["mode"] = body["mode"]
         if "custom_index" in body:
             rt["custom_index"] = max(0, int(body["custom_index"]))
+        if "custom_id" in body:
+            # ★ 按素材 id 选（而不是下标）：列表顺序一变（后台 ↑↓ 调序 / 增删），
+            #   下标就会指到别的素材上 —— App 里点「森林蘑菇」却播成别的片段。
+            cid = str(body["custom_id"] or "")
+            items = engine.cfg["media"].get("custom") or []
+            hit = next((i for i, it in enumerate(items) if it.get("id") == cid), None)
+            if hit is None:
+                return _json_err("找不到自定义素材: %s" % cid, 404)
+            rt["mode"] = "custom"
+            rt["custom_index"] = hit
         if "muted" in body:
             rt["muted"] = bool(body["muted"])
         engine.save_cfg()
+        log.info("runtime <- mode=%s custom_index=%s custom_id=%s muted=%s (from %s)",
+                 rt.get("mode"), rt.get("custom_index"), body.get("custom_id"), rt.get("muted"),
+                 request.client.host if request.client else "?")
         return JSONResponse({"ok": True, "runtime": rt})
 
     # ---------- 媒体 ----------

@@ -2,8 +2,8 @@
     "name" : "景盒",
     "appid" : "__UNI__759B318",
     "description" : "微缩气象景盒 · 控制端",
-    "versionName" : "1.0.0",
-    "versionCode" : "100",
+    "versionName" : "1.0.7",
+    "versionCode" : 107,
     "transformPx" : false,
     "vueVersion" : "2",
     "app_plus" : {
@@ -86,6 +86,9 @@
                     "xhdpi" : "static/sprite.9.png",
                     "xxhdpi" : "static/sprite.9.png"
                 }
+            },
+            "ios" : {
+                "dSYMs" : false
             }
         }
     }

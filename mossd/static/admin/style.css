@@ -61,3 +61,7 @@ input[type=color]{padding:0;width:40px;height:28px}
 .guidebody li{margin:3px 0}
 .guidebody b{color:#eaf3ee}
 
+.pickwrap{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.pickbtn{background:#1c241f;color:var(--dim);border:1px solid #2f3d34;border-radius:999px;padding:6px 14px;cursor:pointer;font-size:13px}
+.pickbtn:hover{background:#243129;color:var(--fg)}
+.pickbtn.on{background:var(--accent);border-color:var(--accent);color:#0d120f;font-weight:600}

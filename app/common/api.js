@@ -113,10 +113,22 @@ function refreshLanIp() {
   }).catch(function () { return null })
 }
 
+/** 入口诊断：逐个探候选入口，返回 [{base, ok, ms}]，用于界面显示「哪个入口能用」 */
+function diag() {
+  const list = candidates()
+  return Promise.all(list.map(function (b) {
+    const t0 = Date.now()
+    return probe(b).then(function (ok) {
+      return { base: b, ok: ok, ms: Date.now() - t0 }
+    })
+  }))
+}
+
 export default {
   detect: detect,
   call: call,
   refreshLanIp: refreshLanIp,
+  diag: diag,
   base: currentBase,
   lanBase: lanBase,
   PUBLIC_BASE: PUBLIC_BASE

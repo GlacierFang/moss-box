@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>微缩气象景盒 · 后台</title>
-<link rel="stylesheet" href="static/style.css?v=6">
+<link rel="stylesheet" href="static/style.css?v=7">
 </head>
 <body>
 <header>
@@ -29,11 +29,15 @@
   <div class="card">
     <h3>快捷控制</h3>
     <div class="row">
-      <button id="btn-weather">实时天气（自动）</button>
-      <button id="btn-custom-next">自定义：下一个</button>
       <button id="btn-muted">一键息屏 / 恢复</button>
     </div>
     <p class="hint">一键息屏只关屏幕与氛围灯，不影响白光主灯作息。</p>
+  </div>
+  <div class="card">
+    <h3>播放素材（点选切换）</h3>
+    <p class="hint">正在播放：<b id="picknow">-</b></p>
+    <div class="pickwrap" id="picklist"></div>
+    <p class="hint">点哪个就播哪个；高亮的是当前正在播的。</p>
   </div>
   <details class="card guide">
     <summary>设备配网与显示设置说明（首次开机 / 改设置 / 排错）</summary>
@@ -191,6 +195,6 @@
 </section>
 </main>
 <div id="toast" class="toast hidden"></div>
-<script src="static/app.js?v=14"></script>
+<script src="static/app.js?v=15"></script>
 </body>
 </html>

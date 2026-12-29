@@ -51,6 +51,7 @@ function renderStatus() {
   });
   el('simlamps').innerHTML = html;
   el('preview').src = API + '/preview.jpg?t=' + Date.now();
+  renderPick();
   if (S.st.jobs) el('jobs').textContent = Object.keys(S.st.jobs).map(function (k) { var j = S.st.jobs[k]; return k + ' · ' + j.state + ' · ' + (j.error || j.progress || ''); }).join('\n');
   var jobs = S.st.jobs || {};
   var running = Object.keys(jobs).some(function (k) { return jobs[k].state === 'running'; });
@@ -109,6 +110,7 @@ function renderMedia() {
       '<div class="hint">' + (it.frames || 0) + ' 帧 / ' + (it.fps || 0) + 'fps</div></div>';
   });
   el('clist').innerHTML = cl || '<div class="hint">暂无自定义素材</div>';
+  renderPick();
 
   el('clist').querySelectorAll('[data-cname]').forEach(function (inp) {
     inp.onchange = async function () { await jpost(API + '/media/custom/' + inp.dataset.cname, {name: inp.value}); loadMedia(); };
@@ -291,12 +293,40 @@ el('geo-search').onclick = async function () {
 };
 el('weather-refresh').onclick = async function () { await jpost(API + '/weather/refresh', {}); refresh(); loadMedia(); };
 
-el('btn-weather').onclick = async function () { await jpost(API + '/runtime', {mode: 'weather'}); refresh(); };
-el('btn-custom-next').onclick = async function () {
-  var n = (S.media && S.media.custom ? S.media.custom.length : 0); if (!n) { alert('还没有自定义素材'); return; }
-  var cur = (S.st && S.st.mode === 'custom') ? S.st.custom_index : -1;
-  await jpost(API + '/runtime', {mode: 'custom', custom_index: (cur + 1) % n}); refresh();
-};
+// 播放素材点选：点哪个播哪个（不再用「下一个」盲切）
+async function pickMaterial(idx, cid) {
+  if (idx < 0) { await jpost(API + '/runtime', {mode: 'weather'}); }
+  else { await jpost(API + '/runtime', {mode: 'custom', custom_id: cid}); }   // 按 id 选，不按下标
+  refresh();
+}
+var pickSig = '';
+function renderPick() {
+  var wrap = el('picklist'); if (!wrap) return;
+  var items = (S.media && S.media.custom) || [];
+  var st = S.st || {};
+  var mode = st.mode || 'weather';
+  var cur = Number(st.custom_index || 0);
+  var pk = st.play_key || '';
+  var playId = pk.indexOf('custom:') === 0 ? pk.slice(7) : '';
+  // 只在内容真的变了才重绘（状态每秒刷新一次，别把按钮打散）
+  var sig = mode + '|' + cur + '|' + items.map(function (it) { return it.id + ':' + it.name; }).join(',');
+  if (sig === pickSig) return;
+  pickSig = sig;
+  var html = '<button class="pickbtn' + (mode === 'weather' ? ' on' : '') + '" data-pick="-1">实时天气</button>';
+  items.forEach(function (it, i) {
+    var on = (mode === 'custom' && it.id === playId);   // 按 id 判断，不靠下标
+    html += '<button class="pickbtn' + (on ? ' on' : '') + '" data-pick="' + i + '" data-cid="' + esc(it.id) + '">' + esc(it.name || it.id) + '</button>';
+  });
+  wrap.innerHTML = html;
+  wrap.querySelectorAll('[data-pick]').forEach(function (b) {
+    b.onclick = function () { pickMaterial(Number(b.dataset.pick), b.dataset.cid); };
+  });
+  var now = el('picknow');
+  if (now) {
+    var cur2 = items.filter(function (it) { return it.id === playId; })[0];
+    now.textContent = (mode === 'custom' && cur2) ? (cur2.name || cur2.id) : '实时天气';
+  }
+}
 el('btn-muted').onclick = async function () { await jpost(API + '/runtime', {muted: !(S.st && S.st.muted)}); refresh(); };
 el('m-fps-save').onclick = async function () {
   var res = await jpost(API + '/config', {media: {fps: Number(el('m-fps').value)}}, 'PUT');
