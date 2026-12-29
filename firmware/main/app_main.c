@@ -7,12 +7,14 @@
  *     无 → 起热点 + HTTP 配网页（屏幕上显示热点名和密码）
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "nvs_flash.h"
 
 #include "config.h"
