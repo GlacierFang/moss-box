@@ -50,26 +50,26 @@ static void ws_event_handler(void *arg, esp_event_base_t base, int32_t id, void 
         if (!ed) break;
         if (ed->op_code == 0x02) {              /* 二进制帧：19 字节头 + JPEG */
             size_t off = ed->payload_offset;
-            size_t chunk = ed->data_len;
+            size_t chunk = ed->data_ptr_len;
             size_t total = ed->payload_len;
-            if (!ed->data || off + chunk > FRAME_MAX_BYTES) {
+            if (!ed->data_ptr || off + chunk > FRAME_MAX_BYTES) {
                 ESP_LOGE(TAG, "frame too big: %u", (unsigned)total);
                 break;
             }
-            memcpy(s_frame + off, ed->data, chunk);
+            memcpy(s_frame + off, ed->data_ptr, chunk);
             if (off + chunk >= total) {
                 s_frame_len = total;
                 s_frame_ready = true;
                 if (s_frame_sem) xSemaphoreGive(s_frame_sem);
             }
         } else if (ed->op_code == 0x01) {       /* 文本帧：cfg 等 JSON */
-            if (!ed->data || !s_text_cb) break;
-            size_t chunk = ed->data_len;
+            if (!ed->data_ptr || !s_text_cb) break;
+            size_t chunk = ed->data_ptr_len;
             if (s_text_len + chunk >= sizeof(s_text_acc)) {
                 s_text_len = 0;
                 break;
             }
-            memcpy(s_text_acc + s_text_len, ed->data, chunk);
+            memcpy(s_text_acc + s_text_len, ed->data_ptr, chunk);
             s_text_len += chunk;
             if (ed->payload_offset + chunk >= ed->payload_len) {
                 s_text_acc[s_text_len] = 0;
@@ -100,7 +100,7 @@ esp_err_t ws_client_init(const char *host, uint16_t port, ws_text_cb_t cb)
     esp_websocket_client_config_t cfg = {
         .uri = uri,
         .buffer_size = FRAME_MAX_BYTES,
-        .task_stack_size = 4096,
+        .task_stack = 4096,
         .network_timeout_ms = 10000,
         .reconnect_timeout_ms = 3000,
     };
