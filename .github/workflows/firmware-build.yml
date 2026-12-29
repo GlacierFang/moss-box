@@ -139,9 +139,12 @@ jobs:
           URL="https://x-access-token:${GITHUB_TOKEN}@github.com/GlacierFang/moss-box.git"
           TMPIDX=$(mktemp)
           export GIT_INDEX_FILE=$TMPIDX
-          BASE=$(git ls-remote --exit-code origin "refs/heads/$BRANCH" >/dev/null 2>&1 && git rev-parse "origin/$BRANCH" || true)
+          # 首次没有 fw-bin 分支：ls-remote 失败走空树；有的话直接取远端 SHA
+          # （checkout 是浅克隆且没 fetch 该分支，git rev-parse origin/fw-bin 会报 unknown revision）
+          BASE=$(git ls-remote origin "refs/heads/$BRANCH" | awk '{print $1}')
           if [ -n "$BASE" ]; then
-            git read-tree "$BASE^{tree}"
+            git fetch --depth=1 origin "$BRANCH" || true
+            git read-tree "${BASE}^{tree}"
           else
             git read-tree --empty
           fi
