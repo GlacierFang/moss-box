@@ -159,6 +159,9 @@ jobs:
             GIT_INDEX_FILE="$IDX" git update-index --add --cacheinfo 100644,$BLOB,"$(basename "$f")"
           done
           TREE=$(GIT_INDEX_FILE="$IDX" git write-tree)
+          # commit-tree 需要身份（之前的版本没走到这一步，所以一直没暴露）
+          git config user.name "mossbox-ci"
+          git config user.email "mossbox-ci@local"
           if [ -n "$BASE" ]; then
             C=$(git commit-tree $TREE -p "$BASE" -m "fw $SHA")
           else
