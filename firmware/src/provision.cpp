@@ -101,7 +101,7 @@ summary{font-size:14px;color:#E8ECEF;cursor:pointer}</style></head><body><div cl
 <label for="ssid">Wi-Fi 名称 (SSID)</label><input id="ssid" name="ssid" required value=")rawliteral";
 
 static const char PAGE_SCRIPT[] PROGMEM = R"rawliteral(<script>
-fetch('/scan').then(r=>r.json()).then(list=>{
+function renderAps(list){
   var box=document.getElementById('aps');
   if(!list.length){box.textContent='未发现 2.4G 热点';return;}
   box.innerHTML='';
@@ -109,7 +109,22 @@ fetch('/scan').then(r=>r.json()).then(list=>{
     b.textContent=ap.ssid+'  ('+ap.rssi+' dBm)'+(ap.enc?' 🔒':'');
     b.onclick=function(){document.getElementById('ssid').value=ap.ssid;document.getElementById('pass').focus();};
     box.appendChild(b);});
-}).catch(function(){document.getElementById('aps').textContent='扫描失败';});
+}
+// /scan 只触发扫描并立即返回 {scanning:true}；结果靠轮询 /scan/result 取（不堵配网循环）
+function pollScan(n){
+  fetch('/scan/result').then(r=>r.json()).then(function(res){
+    if(res.scanning){ if(n<40){ setTimeout(function(){pollScan(n+1);},400); } else { document.getElementById('aps').textContent='扫描超时，重试扫描'; } return; }
+    if(res.error){ document.getElementById('aps').textContent='扫描失败，重试扫描'; return; }
+    renderAps(res.list||[]);
+  }).catch(function(){ document.getElementById('aps').textContent='扫描失败'; });
+}
+function startScan(){
+  document.getElementById('aps').textContent='扫描中…';
+  fetch('/scan').then(r=>r.json()).then(function(res){
+    if(res.scanning){ pollScan(0); } else { renderAps(res.list||[]); }
+  }).catch(function(){ document.getElementById('aps').textContent='扫描失败'; });
+}
+startScan();
 </script></div></body></html>)rawliteral";
 
 static String attrEscape(const String &s) {
@@ -153,16 +168,46 @@ static void handleRoot() {
   s_http.send(200, "text/html", html);
 }
 
-static void handleScan() {
-  // 异步扫描：同步 scanNetworks 会阻塞好几秒 → 超看门狗直接重启（配网时手机连上就崩）
-  int n = WiFi.scanNetworks(true, false);
-  uint32_t t0 = millis();
-  while (n == WIFI_SCAN_RUNNING && millis() - t0 < 8000) {
-    esp_task_wdt_reset();
-    delay(30);
-    n = WiFi.scanComplete();
+// ★ 非阻塞扫描（0.1.21）：/scan 只触发、立刻返回；provLoop() 每轮推进扫描状态机。
+//   以前 handleScan() 在 HTTP 回调里 while(delay(30)) 干等 8 秒，把 HTTP/DNS/按键全堵死
+//   → 第一次「扫描失败」、再点一次页面永久打不开（手机还能连上 AP，但 192.168.4.1 再也开不了）。
+static bool s_scanRunning = false;
+static bool s_scanErr = false;
+static unsigned long s_scanStart = 0;
+static String s_scanJson;
+
+static void scanBegin() {
+  // 上一次扫完的结果先清掉（驱动在 scanning 中会拒新的 begin）
+  WiFi.scanDelete();
+  s_scanRunning = true;
+  s_scanErr = false;
+  s_scanJson = "";
+  s_scanStart = millis();
+  int n = WiFi.scanNetworks(true, false);  // 异步
+  if (n == WIFI_SCAN_FAILED) {
+    s_scanRunning = false;
+    s_scanErr = true;
   }
-  if (n < 0) n = 0;
+}
+
+// 在 provLoop() 里每圈调用一次（非阻塞）
+static void scanPoll() {
+  if (!s_scanRunning) return;
+  int n = WiFi.scanComplete();
+  if (n == WIFI_SCAN_RUNNING) {
+    if (millis() - s_scanStart > 10000) {  // 兜底超时，不让状态卡死
+      WiFi.scanDelete();
+      s_scanRunning = false;
+      s_scanErr = true;
+    }
+    return;
+  }
+  if (n < 0) {
+    s_scanRunning = false;
+    s_scanErr = true;
+    WiFi.scanDelete();
+    return;
+  }
   String json = "[";
   bool first = true;
   for (int i = 0; i < n; i++) {
@@ -174,8 +219,27 @@ static void handleScan() {
             ",\"enc\":" + String(WiFi.encryptionType(i) != WIFI_AUTH_OPEN ? "true" : "false") + "}";
   }
   json += "]";
+  s_scanJson = json;
   WiFi.scanDelete();
-  s_http.send(200, "application/json", json);
+  s_scanRunning = false;
+}
+
+static void handleScan() {
+  if (!s_scanRunning) scanBegin();
+  s_http.send(200, "application/json", s_scanRunning ? "{\"scanning\":true}" : "{\"scanning\":false,\"error\":true,\"list\":[]}");
+}
+
+static void handleScanResult() {
+  if (s_scanRunning) {
+    s_http.send(200, "application/json", "{\"scanning\":true}");
+    return;
+  }
+  if (s_scanErr) {
+    s_scanErr = false;
+    s_http.send(200, "application/json", "{\"scanning\":false,\"error\":true,\"list\":[]}");
+    return;
+  }
+  s_http.send(200, "application/json", "{\"scanning\":false,\"list\":" + (s_scanJson.length() ? s_scanJson : String("[]")) + "}");
 }
 
 static void handleSave() {
@@ -223,6 +287,7 @@ static void setupRoutes() {
   s_routesReady = true;
   s_http.on("/", HTTP_GET, handleRoot);
   s_http.on("/scan", HTTP_GET, handleScan);
+  s_http.on("/scan/result", HTTP_GET, handleScanResult);
   s_http.on("/save", HTTP_POST, handleSave);
   // 老的 /settings 地址重定向到合并后的一页
   s_http.on("/settings", HTTP_GET, []() {
@@ -308,6 +373,7 @@ void provLoop() {
   while (!s_exitReq) {
     s_dns.processNextRequest();
     s_http.handleClient();
+    scanPoll();          // ★ 非阻塞推进扫描状态机（0.1.21）
     buttonPoll();
     esp_task_wdt_reset();
     // ★ 这里不能后台重试 STA：STA 卡在 connecting 时会不停换信道扫描，
