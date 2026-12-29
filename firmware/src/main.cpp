@@ -12,9 +12,6 @@
 #include "settings.h"
 
 static ProvCreds s_creds;
-static volatile bool s_provMode = false;
-static volatile bool s_startup = false;       // 还在 setup() 里：按键只记请求，不直接动作
-static volatile bool s_setupHoldReq = false;  // 启动阶段收到「长按 5 秒」请求
 static DevSettings s_settings;
 
 static void wdtInit() {
@@ -35,114 +32,46 @@ static inline void wdtFeed() {
   esp_task_wdt_reset();
 }
 
-static bool wifiConnect(const ProvCreds &c) {
+// 0.1.22 CONNECTING：纯 STA，单次 begin + 15 秒硬超时，不循环重试。
+// 连上 → true；超时 → false（调用方进 PROVISIONING）。开关热点是配网状态的事，
+// 这里在进去之前已经 WiFi.mode(WIFI_STA) 清干净了。
+static bool wifiConnectOnce(const ProvCreds &c) {
   if (c.ssid[0] == 0) return false;
   char l1[64];
   snprintf(l1, sizeof(l1), "%s", c.ssid);
   Serial.printf("[wifi] cred ssid=\"%s\" passlen=%u host=%s:%u\n", c.ssid, (unsigned)strlen(c.pass), c.host, (unsigned)c.port);
   displayShowStatus("Wi-Fi", l1, "connecting...", nullptr, 200);
-  // ★ 开机时已开了配网热点（provStartAp）：这里不能用 WiFi.mode(WIFI_STA)，
-  //   那会把 AP 关掉 → 热点消失。用 AP_STA 保住热点，连上 WiFi 后由 provStop() 关。
-  WiFi.mode(WIFI_AP_STA);
+  WiFi.mode(WIFI_STA);  // 先起 STA 接口（纯 STA：全过程不碰 AP，也没有热点）
+  WiFi.disconnect(true);
   WiFi.setSleep(false);
-  WiFi.setAutoReconnect(true);
-  // ★ 以前这里是「begin 一次 + 死等 30×2s」，根本不是重试（core 对 AUTH_FAIL 也不会自己重连）
-  //   → 一次失败就 69s 后放弃 → 永远卡在配网。现在每轮真的重发 begin。
-  const int attempts = 3;
-  for (int attempt = 1; attempt <= attempts; attempt++) {
-    Serial.printf("[wifi] attempt %d/%d\n", attempt, attempts);
-    // 每次重试前先中止上一次连接尝试：WiFi.disconnect() 在「没连上」时是空操作
-    //（Arduino 源码：connected() 为假就直接返回），驱动会卡在 connecting，
-    //  下一轮 begin() 会被拒（"wifi:sta is connecting, cannot set config"）。
-    // esp_wifi_disconnect() 在任何状态下都能中止，所以直接用它。
-    esp_wifi_disconnect();
-    delay(50);
-    WiFi.begin(c.ssid, c.pass);
-    unsigned long t0 = millis();
-    while (WiFi.status() != WL_CONNECTED && millis() - t0 < STA_CONNECT_TIMEOUT_MS) {
-      delay(100);
-      buttonPoll();   // 启动阶段也要看得见按键（长按 5 秒 -> 走配网）
-      if (s_setupHoldReq) {           // 用户要进配网 -> 别在这儿死等
-        Serial.println("[wifi] setup requested by button, abort connect");
-        return false;
-      }
-      wdtFeed();
-    }
-    if (WiFi.status() == WL_CONNECTED) break;
-    Serial.printf("[wifi] attempt %d failed status=%d\n", attempt, (int)WiFi.status());
-    delay(500);
+  WiFi.setAutoReconnect(false);
+  WiFi.begin(c.ssid, c.pass);
+  Serial.println("[wifi] connecting (15s timeout)");
+  unsigned long t0 = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - t0 < STA_CONNECT_TIMEOUT_MS) {
+    delay(100);
     wdtFeed();
   }
-  Serial.printf("[wifi] status after retries=%d rssi=%d\n", (int)WiFi.status(), (int)WiFi.RSSI());
   if (WiFi.status() == WL_CONNECTED) {
     Serial.printf("[wifi] connected ip=%s\n", WiFi.localIP().toString().c_str());
     displayShowStatus("Wi-Fi OK", WiFi.localIP().toString().c_str(), nullptr, nullptr, 200);
     return true;
   }
-  Serial.println("[wifi] connect failed");
-  // 诊断：扫描一次，看能不能看到目标 SSID 以及附近都有谁
-  {
-    int n = WiFi.scanNetworks(true, false);
-    uint32_t ts = millis();
-    while (n == WIFI_SCAN_RUNNING && millis() - ts < 8000) { wdtFeed(); delay(30); n = WiFi.scanComplete(); }
-    Serial.printf("[wifi] scan n=%d\n", n);
-    for (int i = 0; i < n && i < 12; i++) {
-      Serial.printf("[scan] %s rssi=%d enc=%d%s\n", WiFi.SSID(i).c_str(), (int)WiFi.RSSI(i), (int)WiFi.encryptionType(i),
-                    WiFi.SSID(i) == c.ssid ? "  <== target" : "");
-    }
-    WiFi.scanDelete();
-  }
-  displayShowStatus("Wi-Fi FAIL", l1, "back to setup", nullptr, 200);
+  Serial.printf("[wifi] connect timeout status=%d rssi=%d\n", (int)WiFi.status(), (int)WiFi.RSSI());
+  displayShowStatus("Wi-Fi FAIL", l1, "enter setup", nullptr, 200);
   return false;
 }
 
+// 0.1.22 PROVISIONING：独占。provRun() 不返回（保存后 ESP.restart()）。
 static void enterProvision() {
-  Serial.println("[prov] enter setup mode");
-  s_provMode = true;
-  buttonSetProvisionMode(true);
   netClose();
   ledsOff();
-  for (;;) {
-    char ap[48];
-    provFormatApSsid(ap, sizeof(ap));
-    Serial.printf("[prov] AP=%s\n", ap);
-    // ★ 热点在 setup() 里就已经开着（provStartAp）；这里确保配网服务起来，
-    //   热点若没开则由 provStartService 自动重开。
-    provStartService(ap);
-    displayShowProvision(ap, (int)WiFi.softAPgetStationNum());
-    Serial.println("[prov] screen ok");
-    provLoop();  // 阻塞：保存后设备重启；按键短按则返回
-    displaySetBacklight(0);
-    displayFillBlack();
-    ledsOff();
-    bool have = provLoad(&s_creds);
-    if (have && wifiConnect(s_creds)) break;
-    Serial.println("[prov] creds missing or connect failed, stay in setup");
-  }
-  s_provMode = false;
-  buttonSetProvisionMode(false);
-  // 连上 Wi-Fi 了 → 关掉开机时临时开的配网热点
-  provStop();
-  displaySetBacklight(0);
-  displayFillBlack();
-  netSetTarget(s_creds.host, s_creds.port);
+  char ap[48];
+  provFormatApSsid(ap, sizeof(ap));
+  provRun(ap);  // 阻塞：保存后 reboot，不再返回
 }
 
 static void onButton(ButtonEvent ev) {
-  if (s_provMode) {
-    if (ev == BTN_EV_PROVISION_PRESS) provisionRequestExit();
-    return;
-  }
-  if (ev == BTN_EV_SETUP_HOLD) {
-    if (s_startup) {
-      // 还在 setup() 里（可能正卡在 Wi-Fi 连接/重试）：只记下请求，
-      // 由主流程在外面处理，避免在 wifiConnect() 里重入 enterProvision()。
-      s_setupHoldReq = true;
-      return;
-    }
-    enterProvision();
-    return;
-  }
   const char *act = (ev == BTN_EV_SINGLE) ? "single_click"
                     : (ev == BTN_EV_DOUBLE) ? "double_click"
                                             : "long_press";
@@ -225,7 +154,6 @@ void setup() {
   wdtInit();
   netSetTextHandler(onCfgText);
   buttonInit(onButton);
-  s_startup = true;
   settingsLoad(&s_settings);
   displayInit(s_settings);
   ledsInit(s_settings);
@@ -255,55 +183,26 @@ void setup() {
   Serial.println("[selftest] done");
 #endif
 
-  // ★ 上电后先把配网热点开起来（0.1.20）：
-  //   刷完机/断电重启后，热点第 1 秒就存在，手机随时能搜到并配网；
-  //   连 Wi-Fi 在热点后面进行，连上之后再调用 provStop() 把热点关掉。
-  //   （0.1.19 是「先花 30~70s 连 Wi-Fi 失败才开热点」，刷完机开机那会儿根本搜不到）
-  {
-    char ap[48];
-    provFormatApSsid(ap, sizeof(ap));
-    provStartAp(ap);
-  }
-
-  // ★ 上电后先等 1.5s 让 3.3V 稳住：刚上电时电压跌落 + Wi-Fi 发射冲击，
-  //   第一轮 begin() 很容易连不上（实测 status=6 / rssi=-65 但拿不到 IP）。
+  // ★ 0.1.22 状态机：开机只判断一次。
+  //   NVS 有凭据 → CONNECTING（纯 STA，硬超时 15s）：连上 → RUNNING；超时 → PROVISIONING
+  //   NVS 为空   → PROVISIONING
+  //   没有「开机先开热点」、没有「后台 STA 重试」、没有「长按进配网」。
+  // 上电后先等 1.5s 让 3.3V 稳住（刚上电 Wi-Fi 发射容易把电压拉下去）。
   delay(1500);
   wdtFeed();
 
   bool haveCreds = provLoad(&s_creds);
   bool online = false;
-  if (haveCreds && wifiConnect(s_creds)) {
-    online = true;
-  } else if (haveCreds) {
-    // ★ 再给一轮机会（路由器可能刚重启/信号弱）。
-    //   这一轮有上限：最多再等 STA_OUTER_GAP_MS，然后一定进配网 ——
-    //   绝不能像 0.1.18 那样「后台重试近一小时且始终不开热点」，
-    //   那样手机根本搜不到配网热点（连不上的设备等于变砖）。
-    Serial.println("[wifi] connect failed -> one more round, then setup mode");
-    displayShowStatus("Wi-Fi", s_creds.ssid, "retry 2/2", nullptr, 200);
-    unsigned long t0 = millis();
-    while (millis() - t0 < STA_OUTER_GAP_MS) {
-      buttonPoll();
-      if (s_setupHoldReq) break;        // 用户长按要进配网
-      delay(50);
-      wdtFeed();
-    }
-    if (!s_setupHoldReq && wifiConnect(s_creds)) online = true;
+  if (haveCreds) {
+    online = wifiConnectOnce(s_creds);
+  } else {
+    Serial.println("[boot] no wifi creds in NVS -> provisioning");
   }
   if (!online) {
-    // 没配过网（或者连不上）：进配网模式。
-    // 配网期间热点一定会开（setup 里已经 provStartAp），手机能连上、能扫 WiFi、能保存。
-    s_startup = false;
-    s_setupHoldReq = false;
-    enterProvision();
-  } else {
-    // 连上 Wi-Fi 了 → 关掉开机时临时开的配网热点
-    provStop();
+    enterProvision();  // 阻塞，不返回
   }
   netSetup(s_creds.host, s_creds.port);
   showServerConnecting();
-  s_startup = false;
-  s_setupHoldReq = false;
 }
 
 static void showServerConnecting() {

@@ -2,6 +2,17 @@
 #include <stdint.h>
 #include <stddef.h>
 
+// moss-box 配网模块（0.1.22 重写版，对齐 0.1.22 状态机）
+//
+// 对外只有三件事：
+//   1) NVS 凭据读写        provLoad / provSave
+//   2) 配网模式（独占）     provRun(apSsid) —— 开机进配网 / CONNECTING 超时进配网都调它；
+//                         由它自己起 AP + DNS + HTTP，配网保存写 NVS 后 ESP.restart()，不返回
+//   3) 热点名字             provFormatApSsid
+//
+// 以前的 provStartAp / provStartService / provStop / provLoop / provisionRequestExit 等
+// 已全部删除：不再有「开机先开热点 + 后台 STA 重试」的双套逻辑，也不再有按键退出配网。
+
 struct ProvCreds {
   char ssid[33];
   char pass[65];
@@ -14,21 +25,6 @@ bool provLoad(ProvCreds *out);
 void provSave(const char *ssid, const char *pass, const char *host, uint16_t port);
 // "moss-box-setup-<MAC 后 4 位 hex>"
 void provFormatApSsid(char *buf, size_t n);
-// 起 AP（不阻塞）：返回 true 表示 softAP 成功
-// ★ 起 AP 与写屏幕必须分开：**先开热点再画屏**，否则画屏卡住 = 热点根本不存在
-bool provStart(const char *apSsid);
-// 起配网热点（不阻塞，在 setup() 里自检之后、连 Wi-Fi 之前调用）：
-// 开机第一秒就能搜到 moss-box-setup-XXXX。热点先开、STA 再去连已存 Wi-Fi；
-// 连上之后由调用方调 provStop() 关掉。
-void provStartAp(const char *apSsid);
-// 开配网页 HTTP+DNS 服务（热点已开着也行；热点没开会自动 provStartAp）
-bool provStartService(const char *apSsid);
-// 停配网服务 + 关 SoftAP（配网结束、连上 Wi-Fi 后调用）
-void provStop();
-// 配网页阻塞循环（起 AP 后调用），直到“保存(重启)”或按键请求退出
-void provLoop();
-// 起 AP + 阻塞循环（一步到位）
+// 进配网模式（独占、阻塞，直到保存后重启）：起 AP + DNS + HTTP，循环处理配网页与扫描。
+// 进入前会 WiFi.disconnect(true) + WiFi.mode(WIFI_AP_STA)，之后不再动 WiFi.mode()。
 void provRun(const char *apSsid);
-// 配网模式下请求退出（由按键回调调用）
-void provisionRequestExit();
-bool provisionExitRequested();

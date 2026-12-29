@@ -2,31 +2,22 @@
 #include "config.h"
 #include <Arduino.h>
 
+// 0.1.22：按键只剩「上报单击/双击/长按给服务端」这一件事。
+// 长按 5s 进配网、配网模式下的按键分发都已删除（自用设备，配网只由「NVS 空 / 15s 连不上」触发）。
 static ButtonCb s_cb = nullptr;
-static bool s_provision = false;
 static int s_lastReading = HIGH;
 static int s_stable = HIGH;
 static unsigned long s_debounceMs = 0;
 static unsigned long s_pressStartMs = 0;
 static bool s_longSent = false;
-static bool s_setupSent = false;
 static int s_clicks = 0;
 static unsigned long s_releaseMs = 0;
-static bool s_provPressSent = false;
 
 void buttonInit(ButtonCb cb) {
   s_cb = cb;
   pinMode(PIN_BTN, INPUT_PULLUP);
   s_stable = digitalRead(PIN_BTN);
   s_lastReading = s_stable;
-}
-
-void buttonSetProvisionMode(bool on) {
-  s_provision = on;
-  s_clicks = 0;
-  s_longSent = false;
-  s_setupSent = false;
-  s_provPressSent = false;
 }
 
 void buttonPoll() {
@@ -41,14 +32,9 @@ void buttonPoll() {
     if (s_stable == LOW) {
       s_pressStartMs = millis();
       s_longSent = false;
-      s_setupSent = false;
-      s_provPressSent = false;
     } else {
       unsigned long held = millis() - s_pressStartMs;
-      if (s_provision) {
-        if (!s_provPressSent && held < BTN_LONG_PRESS_MS && s_cb) s_cb(BTN_EV_PROVISION_PRESS);
-        s_provPressSent = true;
-      } else if (!s_longSent && !s_setupSent && held < BTN_LONG_PRESS_MS) {
+      if (!s_longSent && held < BTN_LONG_PRESS_MS) {
         s_clicks++;
         s_releaseMs = millis();
       }
@@ -56,25 +42,13 @@ void buttonPoll() {
   }
 
   unsigned long held = millis() - s_pressStartMs;
-  if (s_stable == LOW) {
-    if (s_provision) {
-      if (!s_provPressSent && held >= BTN_LONG_PRESS_MS && s_cb) {
-        s_provPressSent = true;
-        s_cb(BTN_EV_PROVISION_PRESS);
-      }
-    } else if (!s_setupSent && held >= BTN_SETUP_HOLD_MS) {
-      s_setupSent = true;
-      s_longSent = true;
-      s_clicks = 0;
-      if (s_cb) s_cb(BTN_EV_SETUP_HOLD);
-    } else if (!s_longSent && !s_setupSent && held >= BTN_LONG_PRESS_MS) {
-      s_longSent = true;
-      s_clicks = 0;
-      if (s_cb) s_cb(BTN_EV_LONG);
-    }
+  if (s_stable == LOW && !s_longSent && held >= BTN_LONG_PRESS_MS) {
+    s_longSent = true;
+    s_clicks = 0;
+    if (s_cb) s_cb(BTN_EV_LONG);
   }
 
-  if (!s_provision && s_clicks > 0 && s_stable == HIGH &&
+  if (s_clicks > 0 && s_stable == HIGH &&
       millis() - s_releaseMs >= BTN_DOUBLE_GAP_MS) {
     ButtonEvent ev = (s_clicks >= 2) ? BTN_EV_DOUBLE : BTN_EV_SINGLE;
     s_clicks = 0;
