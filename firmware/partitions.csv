@@ -1,0 +1,9 @@
+# 4MB flash 布局
+#   nvs   0x9000  —— Wi-Fi 凭据 + 显示/灯珠设置（和 Arduino 版同一分区）
+#   app   0x20000 —— factory 应用
+
+# name,     type, subtype,  offset,     size,     flags
+nvs,        data, nvs,      0x9000,     0x6000,
+otadata,    data, ota,      0xf000,     0x2000,
+phy_init,   data, phy,      0x11000,    0x1000,
+factory,    app,  factory,  0x20000,    0x1E0000,

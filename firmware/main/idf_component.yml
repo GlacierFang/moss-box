@@ -1,0 +1,5 @@
+## esp_websocket_client 从 ESP-IDF v5.0 起不在 IDF 核心树里
+## （搬到 espressif/esp-protocols），必须由组件管理器从注册表拉。
+## 版本锁 1.8.0 —— 和 ai-agent-pet 用的是同一个已验证版本。
+dependencies:
+  espressif/esp_websocket_client: "1.8.0"
