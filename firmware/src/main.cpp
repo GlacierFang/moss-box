@@ -41,7 +41,9 @@ static bool wifiConnect(const ProvCreds &c) {
   snprintf(l1, sizeof(l1), "%s", c.ssid);
   Serial.printf("[wifi] cred ssid=\"%s\" passlen=%u host=%s:%u\n", c.ssid, (unsigned)strlen(c.pass), c.host, (unsigned)c.port);
   displayShowStatus("Wi-Fi", l1, "connecting...", nullptr, 200);
-  WiFi.mode(WIFI_STA);
+  // ★ 开机时已开了配网热点（provStartAp）：这里不能用 WiFi.mode(WIFI_STA)，
+  //   那会把 AP 关掉 → 热点消失。用 AP_STA 保住热点，连上 WiFi 后由 provStop() 关。
+  WiFi.mode(WIFI_AP_STA);
   WiFi.setSleep(false);
   WiFi.setAutoReconnect(true);
   // ★ 以前这里是「begin 一次 + 死等 30×2s」，根本不是重试（core 对 AUTH_FAIL 也不会自己重连）
@@ -104,8 +106,9 @@ static void enterProvision() {
     char ap[48];
     provFormatApSsid(ap, sizeof(ap));
     Serial.printf("[prov] AP=%s\n", ap);
-    // ★ 先开热点，再往屏幕上写字 —— 画屏不该挡着热点（曾经卡在这里 → 手机搜不到）
-    provStart(ap);
+    // ★ 热点在 setup() 里就已经开着（provStartAp）；这里确保配网服务起来，
+    //   热点若没开则由 provStartService 自动重开。
+    provStartService(ap);
     displayShowProvision(ap, (int)WiFi.softAPgetStationNum());
     Serial.println("[prov] screen ok");
     provLoop();  // 阻塞：保存后设备重启；按键短按则返回
@@ -118,6 +121,8 @@ static void enterProvision() {
   }
   s_provMode = false;
   buttonSetProvisionMode(false);
+  // 连上 Wi-Fi 了 → 关掉开机时临时开的配网热点
+  provStop();
   displaySetBacklight(0);
   displayFillBlack();
   netSetTarget(s_creds.host, s_creds.port);
@@ -250,6 +255,16 @@ void setup() {
   Serial.println("[selftest] done");
 #endif
 
+  // ★ 上电后先把配网热点开起来（0.1.20）：
+  //   刷完机/断电重启后，热点第 1 秒就存在，手机随时能搜到并配网；
+  //   连 Wi-Fi 在热点后面进行，连上之后再调用 provStop() 把热点关掉。
+  //   （0.1.19 是「先花 30~70s 连 Wi-Fi 失败才开热点」，刷完机开机那会儿根本搜不到）
+  {
+    char ap[48];
+    provFormatApSsid(ap, sizeof(ap));
+    provStartAp(ap);
+  }
+
   // ★ 上电后先等 1.5s 让 3.3V 稳住：刚上电时电压跌落 + Wi-Fi 发射冲击，
   //   第一轮 begin() 很容易连不上（实测 status=6 / rssi=-65 但拿不到 IP）。
   delay(1500);
@@ -277,10 +292,13 @@ void setup() {
   }
   if (!online) {
     // 没配过网（或者连不上）：进配网模式。
-    // 配网期间热点一定会开（provStart），手机能连上、能扫 WiFi、能保存。
+    // 配网期间热点一定会开（setup 里已经 provStartAp），手机能连上、能扫 WiFi、能保存。
     s_startup = false;
     s_setupHoldReq = false;
     enterProvision();
+  } else {
+    // 连上 Wi-Fi 了 → 关掉开机时临时开的配网热点
+    provStop();
   }
   netSetup(s_creds.host, s_creds.port);
   showServerConnecting();

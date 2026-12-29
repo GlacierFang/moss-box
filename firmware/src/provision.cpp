@@ -236,8 +236,10 @@ static void setupRoutes() {
   });
 }
 
-bool provStart(const char *apSsid) {
-  s_exitReq = false;
+static bool s_apOn = false;
+
+// 只开热点（不启 HTTP/DNS）：开机第一秒就有热点，配网服务按需再起。
+void provStartAp(const char *apSsid) {
   snprintf(s_apSsid, sizeof(s_apSsid), "%s", apSsid);
   // ★ 必须是 AP_STA，不能是纯 AP：纯 AP 模式下 STA 接口是关的，
   //   scanNetworks() 一个 WiFi 都扫不到（0.1.17 改成纯 AP → 配网页「未发现 2.4G 热点」）。
@@ -245,15 +247,6 @@ bool provStart(const char *apSsid) {
   //   STA 一连接就换信道 → SoftAP 信标被打断 → 手机搜不到配网热点（0.1.14/0.1.16 踩过）。
   //   两层都要关：Arduino 层 setAutoReconnect(false) + esp-idf 层 esp_wifi_set_auto_connect(false)。
   //   再加上 setup() 里的 WiFi.persistent(false)：esp_wifi 开机不会再去连 flash 里存的 AP。
-  //
-  // 顺序很重要：
-  //   ① esp_wifi_disconnect()：中止任何「正在进行的连接尝试」。
-  //      WiFi.disconnect() 在没连上时是空操作（Arduino 源码：connected() 为假直接返回），
-  //      驱动会一直停在 connecting —— 那时 begin() 会被拒
-  //      （"wifi:sta is connecting, cannot set config"），而且 STA 不停换信道扫描，
-  //      SoftAP 信标被打断 → 手机搜不到热点。
-  //   ② 清掉 esp_wifi 自己存的 AP 配置（RAM 存储下本来就是空的，纯属兜底）。
-  //   ③ 再切到 AP_STA：STA 保留着（扫描要用），但绝不会自己跑去连 AP。
   esp_wifi_disconnect();
   {
     wifi_config_t empty;
@@ -283,10 +276,30 @@ bool provStart(const char *apSsid) {
                 WiFi.softAPIP().toString().c_str(),
                 (int)WiFi.channel(),
                 WiFi.softAPmacAddress().c_str());
+  s_apOn = ok;
+}
+
+bool provStartService(const char *apSsid) {
+  s_exitReq = false;
+  if (!s_apOn) provStartAp(apSsid);
   s_dns.start(53, "*", WiFi.softAPIP());
   setupRoutes();
   s_http.begin();
-  return ok;
+  return s_apOn;
+}
+
+void provStop() {
+  s_dns.stop();
+  s_http.stop();
+  if (s_apOn) {
+    WiFi.softAPdisconnect(true);
+    s_apOn = false;
+  }
+}
+
+bool provStart(const char *apSsid) {
+  provStartAp(apSsid);
+  return provStartService(apSsid);
 }
 
 void provLoop() {
@@ -312,9 +325,7 @@ void provLoop() {
     }
     delay(2);
   }
-  s_http.stop();
-  s_dns.stop();
-  WiFi.softAPdisconnect(true);
+  provStop();
 }
 
 void provRun(const char *apSsid) {
