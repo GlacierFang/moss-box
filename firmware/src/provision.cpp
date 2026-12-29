@@ -23,6 +23,7 @@
 #include <esp_task_wdt.h>
 #include <esp_wifi.h>
 #include <esp_event.h>
+#include <esp_idf_version.h>
 
 static DNSServer s_dns;
 static WebServer s_http(80);
@@ -211,6 +212,11 @@ static void handleRoot() {
     if (lastFail[0]) html += String("<br>上次联网失败：") + String(lastFail);
     html += "</div>";
   }
+  // 搜不到热点时的手动添加办法（列表里搜不到 ≠ 热点没广播，两种情况都能用）
+  html += "<div class='tip' style='margin-top:12px'><b>手机列表里搜不到这个热点？</b><br>"
+          "在手机 WLAN 设置里选「添加网络」/「手动添加」，SSID 手填 <b>" + String(s_apSsid) +
+          "</b>，安全性选「开放 / 无密码」，连上后浏览器打开 <b>http://192.168.4.1</b><br>"
+          "（本热点信道：" + String((int)WiFi.channel()) + "）</div>";
   html += FPSTR(PAGE_SCRIPT);
   s_http.send(200, "text/html", html);
 }
@@ -406,17 +412,30 @@ void provRun(const char *apSsid) {
   Serial.printf("[prov] AP=%s\n", s_apSsid);
 
   // 独占、干净的射频状态（顺序不能反）：
-  //   disconnect(true) 清掉 STA 连接；mode(AP_STA) 起 AP 接口；softAP 起热点；关 STA 自动重连。
+  //   esp_wifi_disconnect() 清掉 STA 连接；清空 STA 配置；关掉 Arduino 层与 IDF 层的
+  //   自动连接/自动重连；mode(AP_STA) 起 AP 接口；softAP 起热点。
   // 之后整个配网期间不再动 WiFi.mode()（动了会把热点关掉）。
+  //
+  // ★ 0.1.24：这段**回到 0.1.21 的已验证写法**。0.1.22 改了三处后，配网热点在手机上
+  //   完全搜不到（固件打印 softAP ok=1、AP 也在发心跳，但空中没有信标）：
+  //     ① esp_wifi_disconnect() 被换成了 WiFi.disconnect(true)
+  //        （Arduino 的 disconnect 第一个参数是 wifioff —— 语义完全不同）
+  //     ② esp_wifi_set_auto_connect(false)（IDF 层）**被删了**
+  //        → STA 配置被清成全 0 后驱动仍在自动连接/扫信道，单射频被拖离 home channel，
+  //          AP 信标发不出去 —— 手机搜不到热点
+  //     ③ setAutoReconnect(false) 从 mode() 之前挪到了之后
   esp_wifi_disconnect();
   {
     wifi_config_t empty;
     memset(&empty, 0, sizeof(empty));
     esp_wifi_set_config(WIFI_IF_STA, &empty);
   }
+  WiFi.setAutoReconnect(false);
+#if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(5, 0, 0)
+  esp_wifi_set_auto_connect(false);  // ★ 0.1.24 补回：IDF 层也必须关掉自动连接
+#endif
   WiFi.mode(WIFI_AP_STA);
   delay(100);
-  WiFi.setAutoReconnect(false);
 
   bool ok = false;
   for (int i = 0; i < 3 && !ok; i++) {
